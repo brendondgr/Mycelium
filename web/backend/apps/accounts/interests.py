@@ -72,6 +72,9 @@ ELIGIBLE_RESTRICTIONS = ["Women", "Equity"]
 
 # Citizenship tokens.
 CITIZENSHIP_CHOICES = ["us", "international", ""]
+# Where a person applies from: hides grants and fellowships limited to the other
+# region (tools.retrieval.eligibility.region). "" is "anywhere", the default.
+REGION_CHOICES = ["us", "europe", ""]
 
 # Academic stage tokens.
 STAGE_CHOICES = [
@@ -115,6 +118,10 @@ class EligibilityContract(serializers.Serializer):
                    one input for awards that limit how long ago that was ("within
                    24 months of the PhD"); such a limit is only ever enforced when
                    both it and this are known.
+      region       where they apply from: "us" | "europe" | "" — default ""
+                   ("anywhere"). A grant or fellowship limited to the *other*
+                   region is hidden from their feeds; "anywhere" hides nothing,
+                   since Mylo does not know where someone is unless they say.
       career_stage  kept for backward-compat (intake/agent.py writes it).
     """
 
@@ -139,6 +146,9 @@ class EligibilityContract(serializers.Serializer):
     # Year the doctorate was conferred; only meaningful for post-PhD applicants.
     phd_completed_year = serializers.IntegerField(
         required=False, allow_null=True, min_value=1900, max_value=2200
+    )
+    region = serializers.ChoiceField(
+        choices=REGION_CHOICES, required=False, default="", allow_blank=True
     )
     # Backward-compat: intake/agent.py writes career_stage; keep it as a plain
     # string so old data round-trips without error.

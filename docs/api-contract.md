@@ -1807,6 +1807,16 @@ eligibility `tier`. For a **person** eligibility is a hard gate applied before
 research fit. A **lab or project** has no citizenship or career stage, so its
 fellowships rank on research fit alone and carry no eligibility verdict.
 
+**Where a person applies from.** `interests.eligibility.region` is `"us"`,
+`"europe"` or `""` (anywhere, the default). With a region set, a person's own
+grants and fellowships — the feeds, the recommendations envelope and their daily
+report — leave out items limited to the *other* region: an EU Funding & Tenders
+call is Europe-only, a US federal call is US-only only when its own text says
+non-US organisations cannot apply, and a fellowship is US-only when only US
+citizens may apply. An item that names no region is never hidden, and lab,
+project and department feeds ignore any member's region (they keep the "Can we
+use this?" country check). Rule: `tools/retrieval/eligibility/region.py`.
+
 `tier` is `qualified` | `conditional` | `unverified` | `""`. `unverified` says
 the award published no eligibility details for us to read — such a record passes
 every facet test trivially and would otherwise read as a clean match for

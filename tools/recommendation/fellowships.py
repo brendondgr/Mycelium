@@ -38,6 +38,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from tools.retrieval.read import (
+    fellowship_region,
+    normalize_region,
+    region_gate_label,
+)
+
 # ---- Canonical facet strings (must match the Illinois Fellowship Finder vocab) -
 
 US_FACET = "US Citizens, Nationals, or Permanent Residents"
@@ -117,6 +123,7 @@ class Elig:
     eligible_restrictions: list = field(default_factory=list)   # ["Women","Equity"]
     stage: str = ""              # the ladder token itself ("" when unknown)
     phd_completed_year: int | None = None   # for post-PhD time-window limits
+    region: str = ""             # applies from: "us" | "europe" | "" (anywhere)
 
     @property
     def stage_rank(self) -> int | None:
@@ -205,6 +212,7 @@ def eligibility_from_profile(profile) -> Elig:
         eligible_restrictions=list(e.get("eligible_restrictions") or []),
         stage=stage,
         phd_completed_year=_as_year(e.get("phd_completed_year")),
+        region=normalize_region(e.get("region")),
     )
 
 
@@ -292,6 +300,8 @@ def evaluate_eligibility(metadata: dict, elig: Elig, today: str = "") -> dict:
 
     Hard gates (any failure -> not_eligible):
       - Citizenship mismatch (international-only vs US citizen, or vice versa).
+      - Region: the award is limited to applicants in a region other than the one
+        the person applies from (only when they chose one).
       - Illinois-student restriction when the user is not at Illinois.
       - Women/Equity group restriction the user has not opted into.
       - Career stage, asymmetrically (:func:`_stage_gate`): the award's earliest
@@ -331,6 +341,13 @@ def evaluate_eligibility(metadata: dict, elig: Elig, today: str = "") -> dict:
             gates.append("Requires US citizen / permanent resident")
         else:
             reasons.append("Open to international students")
+
+    # Where they apply from: an award limited to the other region is out of reach.
+    # "Anywhere" (no region) never gates — see tools.retrieval.eligibility.region.
+    if elig.region:
+        limited_to = fellowship_region(metadata)
+        if limited_to and limited_to != elig.region:
+            gates.append(region_gate_label(limited_to))
 
     # Illinois restriction
     if ILLINOIS_LIMIT in lim and not elig.is_illinois_student:

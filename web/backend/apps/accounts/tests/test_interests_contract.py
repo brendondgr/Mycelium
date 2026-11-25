@@ -304,3 +304,21 @@ def test_eligibility_fixture_profile_accepted() -> None:
     assert e["citizenship"] == "us"
     assert e["stage"] == "doctoral_early"
     assert e["fields"] == ["Sciences/Engineering/Math"]
+
+
+def test_eligibility_region_defaults_to_anywhere() -> None:
+    validated = validate_interests({"areas": ["x"], "eligibility": {}})
+    assert validated["eligibility"]["region"] == ""
+
+
+@pytest.mark.parametrize("region", ["us", "europe", ""])
+def test_eligibility_region_accepts_each_choice(region) -> None:
+    validated = validate_interests(
+        {"areas": ["x"], "eligibility": {"region": region}}
+    )
+    assert validated["eligibility"]["region"] == region
+
+
+def test_eligibility_region_rejects_an_unknown_value() -> None:
+    with pytest.raises(ValidationError):
+        validate_interests({"areas": ["x"], "eligibility": {"region": "mars"}})

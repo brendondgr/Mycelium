@@ -751,6 +751,45 @@ def _persist_fellowships(
             )
 
 
+def _out_of_region_ids(target: MatchTarget, content_type: str) -> list:
+    """Grants limited to a region other than the one this person applies from.
+
+    Only a person has a region (``interests.eligibility.region``); a lab, project
+    or department reads its country through the "Can we use this?" check instead.
+    "Anywhere" — the default — hides nothing. Fellowships are gated by
+    :func:`tools.recommendation.fellowships.evaluate_eligibility`, not here.
+    """
+    from tools.recommendation.targets import applicant_region
+    from tools.retrieval.read import open_to
+
+    if target.kind != "user" or content_type != ContentItem.Type.GRANT:
+        return []
+    region = applicant_region(target.interests)
+    if not region:
+        return []
+    rows = ContentItem.objects.filter(type=content_type).values_list(
+        "id",
+        "metadata__contributing_sources",
+        "metadata__funder_canonical",
+        "metadata__funder",
+        "metadata__eligibility",
+    )
+    return [
+        pk
+        for pk, sources, funder_canonical, funder, eligibility in rows
+        if not open_to(
+            content_type,
+            {
+                "contributing_sources": sources,
+                "funder_canonical": funder_canonical,
+                "funder": funder,
+                "eligibility": eligibility,
+            },
+            region,
+        )
+    ]
+
+
 def _prepare_match(
     target: MatchTarget,
     area: str,
@@ -806,6 +845,12 @@ def _prepare_match(
         if unscored_only
         else None
     )
+    # A person who said where they apply from never has a call limited to the other
+    # region ranked for them, so each theme's slate fills with calls they can lead.
+    out_of_region = _out_of_region_ids(target, content_type)
+    if out_of_region:
+        emit(f"hiding {len(out_of_region)} calls limited to another region")
+        exclude_ids = [*(exclude_ids or []), *out_of_region]
 
     # Cluster-scoped when the target declares >= 2 real research themes, exactly as
     # papers have been since the cluster sprint. ``fuse_clusters_pool`` was already

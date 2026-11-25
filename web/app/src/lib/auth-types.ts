@@ -179,6 +179,12 @@ export type ProfileEligibility = {
    * only when both it and this are known. Asked of postdocs only.
    */
   phd_completed_year?: number;
+  /**
+   * Where the person applies from. Grants and fellowships limited to the *other*
+   * region are hidden from their feeds and reports. `""` (or absent) is
+   * "anywhere" — the default — and hides nothing.
+   */
+  region?: "us" | "europe" | "";
   /** Pre-existing key — never dropped; set only by other code paths. */
   career_stage?: string;
 };

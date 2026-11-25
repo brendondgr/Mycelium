@@ -31,6 +31,8 @@ from dataclasses import dataclass
 
 from apps.accounts.embedding import build_canonical_text
 
+from tools.retrieval.read import normalize_region
+
 
 @dataclass(frozen=True)
 class MatchTarget:
@@ -47,6 +49,25 @@ class MatchTarget:
     # Set for projects with a recomputed team profile (Feature D) — the blend of
     # declared focus + members + engagement stored on ``Project.embedding``.
     stored_vector: list[float] | None = None
+
+
+def applicant_region(interests: dict | None) -> str:
+    """Where a person applies from (``interests.eligibility.region``): ``"us"``,
+    ``"europe"``, or ``""`` for anywhere — the default, which hides nothing. See
+    :mod:`tools.retrieval.eligibility.region` for what each region hides."""
+    eligibility = (interests or {}).get("eligibility") or {}
+    return normalize_region(eligibility.get("region"))
+
+
+def region_for_target(target_filter: dict) -> str:
+    """The region a feed or report read applies: the person's own, or ``""`` for
+    a lab, project or department. ``target_filter`` is the ``{"target_user":
+    user}`` / ``{"target_lab": lab}`` / ... filter those reads use."""
+    user = target_filter.get("target_user")
+    if user is None:
+        return ""
+    profile = getattr(user, "profile", None)
+    return applicant_region(getattr(profile, "interests", None))
 
 
 def _clean(value: Sequence | None) -> list[str]:

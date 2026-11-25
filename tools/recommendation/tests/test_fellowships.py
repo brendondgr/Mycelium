@@ -1125,3 +1125,44 @@ def test_lab_rows_keep_the_model_percent():
         ),
     )
     assert out[0]["match_percent"] == 95
+
+
+# ---- Region (where the applicant applies from) ---------------------------------
+
+
+def _with_region(region: str) -> Elig:
+    return Elig(
+        citizenship="us",
+        stage_tokens={EARLY},
+        fields=[SCI],
+        region=region,
+    )
+
+
+def test_a_us_only_award_is_gated_for_someone_applying_from_europe():
+    meta = _meta(citizenship=(US,), flags={"requires_us_citizenship": True})
+    ev = evaluate_eligibility(meta, _with_region("europe"))
+    assert ev["tier"] == "not_eligible"
+    assert "Open only to applicants in the United States" in ev["gates_failed"]
+
+
+def test_a_europe_only_award_is_gated_for_someone_applying_from_the_us():
+    meta = _meta(citizenship=(INTL,))
+    meta["eligibility"] = ["May be European citizens working in Europe."]
+    ev = evaluate_eligibility(meta, _with_region("us"))
+    assert "Open only to applicants in Europe" in ev["gates_failed"]
+
+
+def test_anywhere_adds_no_region_gate():
+    meta = _meta(citizenship=(US,), flags={"requires_us_citizenship": True})
+    ev = evaluate_eligibility(meta, _with_region(""))
+    assert not any("Open only" in gate for gate in ev["gates_failed"])
+
+
+def test_region_is_read_from_the_profile():
+    class _Profile:
+        interests = {"eligibility": {"region": "europe"}}
+        institution = ""
+        academic_title = ""
+
+    assert eligibility_from_profile(_Profile()).region == "europe"

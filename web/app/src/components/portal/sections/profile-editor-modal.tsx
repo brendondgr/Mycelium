@@ -162,6 +162,12 @@ const CITIZENSHIP_OPTIONS: { value: ProfileEligibility["citizenship"]; label: st
   { value: "international", label: "International student" },
 ];
 
+const REGION_OPTIONS: { value: NonNullable<ProfileEligibility["region"]>; label: string }[] = [
+  { value: "", label: "Anywhere" },
+  { value: "us", label: "United States" },
+  { value: "europe", label: "Europe" },
+];
+
 const STAGE_OPTIONS: { value: ProfileEligibility["stage"]; label: string }[] = [
   { value: "masters", label: "Master's" },
   { value: "doctoral_early", label: "Early doctoral" },
@@ -324,6 +330,9 @@ function ProfileEditorForm({
   const [eligCitizenship, setEligCitizenship] = React.useState<
     ProfileEligibility["citizenship"]
   >(eligibility?.citizenship ?? "us");
+  const [eligRegion, setEligRegion] = React.useState<
+    NonNullable<ProfileEligibility["region"]>
+  >(eligibility?.region ?? "");
   const [eligStage, setEligStage] = React.useState<ProfileEligibility["stage"]>(
     eligibility?.stage ?? "",
   );
@@ -448,17 +457,17 @@ function ProfileEditorForm({
     if (sources && Object.keys(sources).length) {
       nextInterests.sources = sources;
     }
+    // Start from what is stored so keys this form does not edit (the PhD year
+    // from onboarding, career_stage from the intake agent) survive a save.
     const nextEligibility: ProfileEligibility = {
+      ...(eligibility ?? {}),
       citizenship: eligCitizenship,
       stage: eligStage,
       fields: eligFields,
       eligible_restrictions: eligRestrictions,
       lab_visible: eligLabVisible,
+      region: eligRegion,
     };
-    // Preserve a career_stage written by another code path; this form never sets it.
-    if (eligibility?.career_stage !== undefined) {
-      nextEligibility.career_stage = eligibility.career_stage;
-    }
     nextInterests.eligibility = nextEligibility;
 
     const categories = WATCH_CATEGORIES.filter(
@@ -775,6 +784,27 @@ function ProfileEditorForm({
             that signal back on.
           </p>
         ) : null}
+
+        <div>
+          <p className="mb-1 text-[13px] font-medium text-[var(--text-primary)]">
+            Where you apply from
+          </p>
+          <p className="mb-2 text-[12.5px] leading-5 text-[var(--text-secondary)]">
+            Grants and fellowships open only to applicants in another region are
+            hidden from your feeds. &ldquo;Anywhere&rdquo; hides nothing.
+          </p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Where you apply from">
+            {REGION_OPTIONS.map((option) => (
+              <Chip
+                key={option.value || "anywhere"}
+                selected={eligRegion === option.value}
+                onClick={() => setEligRegion(option.value)}
+              >
+                {option.label}
+              </Chip>
+            ))}
+          </div>
+        </div>
 
         <div>
           <p className="mb-2 text-[13px] font-medium text-[var(--text-primary)]">

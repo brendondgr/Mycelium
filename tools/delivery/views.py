@@ -47,9 +47,11 @@ from tools.delivery.serializers import (
 from tools.recommendation.models import RelevanceEvent, RelevanceScore
 from tools.recommendation.onboarding_match import UnknownArea, onboarding_match_area
 from tools.recommendation.scan_status import is_paper_scan_inflight
+from tools.recommendation.targets import region_for_target
 from tools.recommendation.verdicts import READ, SKIM, VERDICTS
 from tools.retrieval.liveness import is_live
 from tools.retrieval.models import ContentItem
+from tools.retrieval.read import open_to
 from tools.retrieval.search import SearchFilters
 
 #: A suggestion at or above this percent match is called a "strong" match in the
@@ -649,9 +651,15 @@ def _accumulated_scores(
     there indefinitely. Shared by personal, lab, and project feeds because they
     all read through this one function — which is also why ``viewer``'s manual
     ignores are applied here rather than per surface.
+
+    A person's own feed also drops calls limited to a region other than the one
+    they apply from (:mod:`tools.retrieval.eligibility.region`). The nightly run
+    already leaves those out; reading through the same rule here makes a changed
+    setting take effect on the next page load.
     """
     today = timezone.now().date().isoformat()
     ignored = _ignored_content_ids(viewer)
+    region = region_for_target(target_filter)
     scores = [
         s
         for s in RelevanceScore.objects.filter(
@@ -662,6 +670,7 @@ def _accumulated_scores(
         if s.signals.get("suggested")
         and s.content_id not in ignored
         and is_live(content_type, s.content.metadata, today)
+        and open_to(content_type, s.content.metadata, region)
     ]
     if not scores:
         return []

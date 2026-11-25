@@ -29,6 +29,7 @@ from datetime import date
 from tools.delivery.models import SavedOpportunity
 from tools.retrieval.deadlines_projection import deadline_specs_for
 from tools.retrieval.models import ContentDeadline, ContentItem
+from tools.retrieval.read import HORIZON_COUNTRIES, US_ONLY_TEXT
 
 OK, WARN, BLOCK, UNKNOWN = "ok", "warn", "block", "unknown"
 NO_SUBMISSION_DEADLINE = "No submission deadline published yet"
@@ -232,18 +233,9 @@ def _applicant_check(meta: dict, institution_type: str) -> Check:
                  "applicant_types")
 
 
-# EU member states plus the countries associated to Horizon Europe across all its
-# pillars. A university elsewhere can still join a consortium, usually unfunded.
-_HORIZON_COUNTRIES = frozenset(
-    "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES "
-    "SE NO IS LI GB CH IL TR UA RS MD ME MK AL BA GE AM TN FO".split()
-)
+_HORIZON_COUNTRIES = HORIZON_COUNTRIES
 _US_SOURCES = frozenset({"grants_gov", "nsf", "nih_guide"})
-_US_ONLY_TEXT = re.compile(
-    r"located in the (?:U\.?S\.?|United States)|(?:U\.?S\.?|domestic) "
-    r"(?:institutions|organizations)|campus located in the U",
-    re.IGNORECASE,
-)
+_US_ONLY_TEXT = US_ONLY_TEXT
 
 
 def _country_check(meta: dict, country: str) -> Check:

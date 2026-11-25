@@ -421,6 +421,12 @@ const CITIZENSHIP_LABEL: Record<ProfileEligibility["citizenship"], string> = {
   international: "International student",
 };
 
+const REGION_LABEL: Record<NonNullable<ProfileEligibility["region"]>, string> = {
+  "": "Anywhere — nothing hidden",
+  us: "United States — Europe-only calls hidden",
+  europe: "Europe — US-only calls hidden",
+};
+
 const STAGE_LABEL: Record<ProfileEligibility["stage"], string> = {
   masters: "Master's",
   doctoral_early: "Early doctoral",
@@ -486,6 +492,7 @@ function EligibilityCard({ onEdit }: { onEdit: () => void }) {
 
   const citizenshipLabel = CITIZENSHIP_LABEL[eligibility.citizenship] ?? eligibility.citizenship;
   const stageLabel = STAGE_LABEL[eligibility.stage] ?? eligibility.stage;
+  const regionLabel = REGION_LABEL[eligibility.region ?? ""] ?? eligibility.region;
   const fields = eligibility.fields ?? [];
   const restrictions = eligibility.eligible_restrictions ?? [];
 
@@ -496,6 +503,14 @@ function EligibilityCard({ onEdit }: { onEdit: () => void }) {
       </h2>
 
       <div className="space-y-3">
+        {/* Region */}
+        <div className="flex flex-col gap-0.5">
+          <p className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-secondary)]">
+            Applying from
+          </p>
+          <p className="text-sm text-[var(--text-primary)]">{regionLabel}</p>
+        </div>
+
         {/* Citizenship */}
         <div className="flex flex-col gap-0.5">
           <p className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-secondary)]">

@@ -70,9 +70,10 @@ from tools.recommendation.slates import (
     cluster_rank,
     entered_cluster_on,
 )
-from tools.recommendation.targets import target_for_user
+from tools.recommendation.targets import region_for_target, target_for_user
 from tools.recommendation.top_feed import is_entrant, order_by_slate
 from tools.retrieval.models import ContentItem
+from tools.retrieval.read import open_to
 
 logger = logging.getLogger(__name__)
 
@@ -144,12 +145,17 @@ def _suggested_scores(
     and one member's ignore is not the lab's opinion.
     """
     ignored = _reader_ignored_ids(reader)
+    # A person's report leaves out calls limited to a region they do not apply
+    # from, exactly as their feed does (views._accumulated_scores).
+    region = region_for_target(target_filter)
     scores = [
         s
         for s in RelevanceScore.objects.filter(
             **target_filter, content__type=content_type
         ).select_related("content")
-        if s.signals.get("suggested") and s.content_id not in ignored
+        if s.signals.get("suggested")
+        and s.content_id not in ignored
+        and open_to(content_type, s.content.metadata, region)
     ]
     if not scores:
         return []
