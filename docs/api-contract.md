@@ -1813,9 +1813,13 @@ grants and fellowships — the feeds, the recommendations envelope and their dai
 report — leave out items limited to the *other* region: an EU Funding & Tenders
 call is Europe-only, a US federal call is US-only only when its own text says
 non-US organisations cannot apply, and a fellowship is US-only when only US
-citizens may apply. An item that names no region is never hidden, and lab,
-project and department feeds ignore any member's region (they keep the "Can we
-use this?" country check). Rule: `tools/retrieval/eligibility/region.py`.
+citizens may apply. An item that names no region is never hidden. A lab or department has no choice
+of its own: its region comes from the `country` on its profile (`US` is the
+United States, a Horizon Europe country is Europe, any other country or none is
+anywhere), and its feeds, matching and report hide the same items; a project
+applies from whoever owns it. A member's own choice never changes a lab's feed,
+and an item a lab's region keeps still gets the "Can we use this?" country
+check. Rule: `tools/retrieval/eligibility/region.py`.
 
 `tier` is `qualified` | `conditional` | `unverified` | `""`. `unverified` says
 the award published no eligibility details for us to read — such a record passes

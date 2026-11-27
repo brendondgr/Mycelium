@@ -15,6 +15,7 @@ from tools.retrieval.eligibility.region import (
     fellowship_region,
     item_region,
     open_to,
+    region_for_country,
     region_gate_label,
 )
 from tools.retrieval.eligibility.region import normalize as normalize_region
@@ -34,6 +35,7 @@ __all__ = [
     "item_region",
     "normalize_region",
     "open_to",
+    "region_for_country",
     "region_gate_label",
     "ContentDeadline",
     "ContentItem",

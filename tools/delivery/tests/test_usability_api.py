@@ -27,8 +27,11 @@ RECORDS = json.loads(
 @pytest.fixture
 def lab_and_member(db):
     lab = Lab.objects.create(name="Reef Lab", slug="reef")
+    # Canada leads neither US nor Horizon Europe calls, so its region is
+    # "anywhere": a call limited to the US stays on the feed and the country
+    # check is what holds it back (a European lab never sees it at all).
     LabProfile.objects.filter(lab=lab).update(
-        institution_type="higher_ed", country="GB"
+        institution_type="higher_ed", country="CA"
     )
     member = User.objects.create_user("ana")
     member.profile.is_verified = True  # profile edits need an activated account
@@ -64,7 +67,7 @@ def test_the_lab_feed_judges_items_against_the_labs_profile(lab_and_member) -> N
     checks = {c["key"]: c for c in usability["checks"]}
 
     assert usability["verdict"] == "block"
-    assert checks["country"]["status"] == "block"  # a UK lab, a US-only call
+    assert checks["country"]["status"] == "block"  # a Canadian lab, a US-only call
     assert checks["country"]["field"] == "eligibility"
     assert checks["applicant"]["status"] == "ok"
     assert checks["team"]["status"] == "warn"  # nobody's profile was matched

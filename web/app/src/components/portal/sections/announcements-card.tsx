@@ -395,7 +395,9 @@ function WhoApplies({ slug }: { slug: string }) {
       </legend>
       <p className="m-0 mb-2 text-[12.5px] text-[var(--text-secondary)]">
         Checked against each call&apos;s applicant types and countries. Left blank, those
-        checks say &ldquo;unknown&rdquo;.
+        checks say &ldquo;unknown&rdquo;. With the country set to the US or a Horizon
+        Europe country, grants and fellowships open only to the other region are hidden
+        from this feed.
       </p>
       <div className="grid gap-3 sm:grid-cols-[1fr_140px_auto] sm:items-end">
         <label className="flex flex-col gap-1.5 text-[14px] font-medium">

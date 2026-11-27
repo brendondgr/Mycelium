@@ -752,20 +752,16 @@ def _persist_fellowships(
 
 
 def _out_of_region_ids(target: MatchTarget, content_type: str) -> list:
-    """Grants limited to a region other than the one this person applies from.
+    """Grants limited to a region other than the one ``target`` applies from.
 
-    Only a person has a region (``interests.eligibility.region``); a lab, project
-    or department reads its country through the "Can we use this?" check instead.
-    "Anywhere" — the default — hides nothing. Fellowships are gated by
-    :func:`tools.recommendation.fellowships.evaluate_eligibility`, not here.
+    A person's region is their own choice; a lab's, department's or project's is
+    read from its profile's country (:attr:`MatchTarget.region`). "Anywhere" — no
+    choice, or a country in neither region — hides nothing. Fellowships are gated
+    separately (:func:`_open_fellowships` and the person's eligibility gate).
     """
-    from tools.recommendation.targets import applicant_region
     from tools.retrieval.read import open_to
 
-    if target.kind != "user" or content_type != ContentItem.Type.GRANT:
-        return []
-    region = applicant_region(target.interests)
-    if not region:
+    if content_type != ContentItem.Type.GRANT or not target.region:
         return []
     rows = ContentItem.objects.filter(type=content_type).values_list(
         "id",
@@ -785,8 +781,21 @@ def _out_of_region_ids(target: MatchTarget, content_type: str) -> list:
                 "funder": funder,
                 "eligibility": eligibility,
             },
-            region,
+            target.region,
         )
+    ]
+
+
+def _open_fellowships(items: list, region: str) -> list:
+    """The fellowships open to someone applying from ``region`` (all, for "")."""
+    from tools.retrieval.read import open_to
+
+    if not region:
+        return items
+    return [
+        item
+        for item in items
+        if open_to(ContentItem.Type.FELLOWSHIP, item.metadata, region)
     ]
 
 
@@ -1261,7 +1270,7 @@ def match_fellowships_for_target(
             target.persist_kwargs, ContentItem.Type.FELLOWSHIP
         )
         queryset = queryset.exclude(id__in=scored_ids)
-    items = list(queryset.only("id", "metadata"))
+    items = _open_fellowships(list(queryset.only("id", "metadata")), target.region)
     if not items:
         return OppRunResult(
             key, "fellowships", "no_results", note="no fellowship items in DB"

@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 from apps.accounts.embedding import build_canonical_text
 
-from tools.retrieval.read import normalize_region
+from tools.retrieval.read import normalize_region, region_for_country
 
 
 @dataclass(frozen=True)
@@ -49,6 +49,10 @@ class MatchTarget:
     # Set for projects with a recomputed team profile (Feature D) — the blend of
     # declared focus + members + engagement stored on ``Project.embedding``.
     stored_vector: list[float] | None = None
+    # Where this target applies from: "us" | "europe" | "" (anywhere). A person's
+    # own choice; a lab's, department's or project's read from its profile's
+    # country. Grants and fellowships limited to the other region are left out.
+    region: str = ""
 
 
 def applicant_region(interests: dict | None) -> str:
@@ -59,15 +63,39 @@ def applicant_region(interests: dict | None) -> str:
     return normalize_region(eligibility.get("region"))
 
 
+def org_region(org) -> str:
+    """Where a lab or department applies from, read from its profile's country."""
+    profile = getattr(org, "profile", None)
+    return region_for_country(getattr(profile, "country", "") or "")
+
+
+def project_region(project) -> str:
+    """A project applies from wherever its owner does: the person, lab or
+    department it belongs to."""
+    if getattr(project, "scope_user_id", None):
+        profile = getattr(project.scope_user, "profile", None)
+        return applicant_region(getattr(profile, "interests", None))
+    if getattr(project, "scope_lab_id", None):
+        return org_region(project.scope_lab)
+    if getattr(project, "scope_department_id", None):
+        return org_region(project.scope_department)
+    return ""
+
+
 def region_for_target(target_filter: dict) -> str:
-    """The region a feed or report read applies: the person's own, or ``""`` for
-    a lab, project or department. ``target_filter`` is the ``{"target_user":
-    user}`` / ``{"target_lab": lab}`` / ... filter those reads use."""
-    user = target_filter.get("target_user")
-    if user is None:
-        return ""
-    profile = getattr(user, "profile", None)
-    return applicant_region(getattr(profile, "interests", None))
+    """The region a feed or report read applies, for the ``{"target_user": user}``
+    / ``{"target_lab": lab}`` / ``{"target_department": department}`` /
+    ``{"target_project": project}`` filter those reads use."""
+    if (user := target_filter.get("target_user")) is not None:
+        profile = getattr(user, "profile", None)
+        return applicant_region(getattr(profile, "interests", None))
+    if (lab := target_filter.get("target_lab")) is not None:
+        return org_region(lab)
+    if (department := target_filter.get("target_department")) is not None:
+        return org_region(department)
+    if (project := target_filter.get("target_project")) is not None:
+        return project_region(project)
+    return ""
 
 
 def _clean(value: Sequence | None) -> list[str]:
@@ -104,6 +132,7 @@ def target_for_user(user) -> MatchTarget:
             "institution": getattr(profile, "institution", "") if profile else "",
         },
         persist_kwargs={"target_user": user},
+        region=applicant_region(interests),
         # A user Profile embeds only statement + keywords (its research focus /
         # areas drive the weighted re-rank, not the vector) — mirror that here so
         # the single-vector fallback matches the daily pipeline exactly.
@@ -124,6 +153,7 @@ def target_for_lab(lab) -> MatchTarget:
         watch_topics=_watch_topics(getattr(lab, "watch", None)),
         profile_meta={},
         persist_kwargs={"target_lab": lab},
+        region=org_region(lab),
         # Institutional surfaces keep ``areas`` in the vector so the lab stays broad.
         embedding_text=build_canonical_text(
             statement=interests.get("statement", ""),
@@ -150,6 +180,7 @@ def target_for_department(department) -> MatchTarget:
         watch_topics=[],
         profile_meta={},
         persist_kwargs={"target_department": department},
+        region=org_region(department),
         embedding_text=build_canonical_text(
             statement=interests.get("statement", ""),
             areas=interests.get("areas", []),
@@ -206,6 +237,7 @@ def target_for_project(project) -> MatchTarget:
         watch_topics=project_watch_topics(project),
         profile_meta={},
         persist_kwargs={"target_project": project},
+        region=project_region(project),
         embedding_text=build_canonical_text(
             statement=interests.get("statement", ""),
             areas=interests.get("areas", []),

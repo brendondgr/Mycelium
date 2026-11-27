@@ -16,6 +16,10 @@ only when its own eligibility text says non-US applicants cannot apply; the rest
 stay open to everyone, and the feed card's "Can we use this?" country check
 (:mod:`tools.delivery.usability`) still tells a reader what is unclear.
 
+A lab, department or project has no setting of its own: its region is read from
+the country on its profile (:func:`region_for_country`), the same field its
+"Can we use this?" country check reads.
+
 Conferences have no applicant region — anyone can submit or attend — and are
 never classified.
 
@@ -90,6 +94,22 @@ def normalize(region: str | None) -> str:
     """A stored or submitted region as one of :data:`REGIONS`, or ``""``."""
     value = (region or "").strip().lower()
     return value if value in REGIONS else ""
+
+
+def region_for_country(code: str | None) -> str:
+    """The region an institution in ``code`` (ISO 3166-1 alpha-2) applies from.
+
+    ``US`` is the United States; a country that can lead Horizon Europe calls
+    (:data:`HORIZON_COUNTRIES`) is Europe; any other country, or none, is
+    ``""`` — anywhere — because neither region's restriction fits it, and an
+    unknown country must not narrow a feed.
+    """
+    code = (code or "").strip().upper()
+    if code == "US":
+        return US
+    if code in HORIZON_COUNTRIES:
+        return EUROPE
+    return ""
 
 
 def _text(value) -> str:
