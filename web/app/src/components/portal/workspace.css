@@ -4202,3 +4202,60 @@ html[data-motion="none"] *::after {
     transition: none;
   }
 }
+
+/* ---- Full text (an opened paper; tools/fulltext) ------------------------ */
+
+.ws-fulltext > p {
+  margin: 0 0 8px;
+}
+
+.ws-fulltext-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+
+.ws-fulltext-actions .ws-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ws-fulltext-error {
+  color: var(--destructive);
+}
+
+.ws-fulltext-spinner {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 8px;
+  vertical-align: -0.1em;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ws-fulltext-spinner {
+    animation: ws-fulltext-spin 0.9s linear infinite;
+  }
+}
+
+@keyframes ws-fulltext-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ws-fulltext-reader {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 32px;
+  overflow-wrap: anywhere;
+}
+
+.ws-fulltext-note {
+  margin: 0 0 14px;
+}

@@ -15,6 +15,7 @@ import { ReaderLayout, groupByTheme, useReader } from "@/components/portal/feed/
 import { FeedToolbar, useFeedControls, type Facet, type SortOption } from "@/components/portal/feed/toolbar";
 import { IgnorableCard, IgnoreButton, SaveButton } from "@/components/portal/sections/opportunity-bits";
 import { AskMyloButton } from "@/components/portal/mylo/ask-button";
+import { FullTextSection } from "@/components/portal/fulltext/full-text-section";
 import { orgRefFor, useDailyReport, useOrgRecommendations, type OrgRef } from "@/lib/portal/hooks";
 import { useInfiniteReveal } from "@/lib/portal/use-infinite-reveal";
 import type { RecommendedMember, Suggestion } from "@/lib/portal/types";
@@ -363,7 +364,9 @@ function PapersFeed({
                 members={recommendedFor?.[s.content_id]}
                 showMembers={Boolean(labName)}
                 footer={<span>Source · {[s.source, s.venue].filter(Boolean).join(" · ")}</span>}
-              />
+              >
+                <FullTextSection contentId={s.content_id} title={s.title} />
+              </ItemDetail>
             )}
             after={
               <FeedSentinel

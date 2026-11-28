@@ -411,7 +411,8 @@ stream envelope (`id`, `type`, `thread`, `ts`, `payload`):
 
 ### Full text — `/api/tools/fulltext/` (tool `fulltext`)
 
-Refused in the public demo (every method, `GET` included). Errors carry
+Refused in the public demo (every method, `GET` included). Every route also
+answers without its trailing slash (the dev proxy strips it). Errors carry
 `code`, `detail` and `fix`.
 
 | Route | Methods | Purpose |

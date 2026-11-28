@@ -1,8 +1,8 @@
 # Full-text downloads — plan
 
-**Status:** decisions D-1 to D-4 settled by the owner 2026-11-28. **Phase 1
-(the API) built 2026-11-28**; Phases 0 (operator) and 2–5 open. See "Phase 1
-as built" below.
+**Status:** decisions D-1 to D-4 settled by the owner 2026-11-28. **Phases 1
+(the API) and 2 (the app) built 2026-11-28**; Phases 0 (operator) and 3–5
+open. See "Phase 1 as built" and "Phase 2 as built" below.
 **Correlation ID:** `20261128-fulltext-downloads`
 **Owner:** Brendon (product direction). This is a working document: delete it
 when the work ships and record the outcome in `docs/changelog.md`.
@@ -198,6 +198,16 @@ Hidden in the demo. Keyboard, contrast, reduced motion and phone width per
 
 Validation: `tsc --noEmit`, ESLint, and a browser check at `localhost:11050`
 of each state on desktop and phone, plus `/demo` showing no control.
+
+**Phase 2 as built.** A "Full text" section in the opened paper on the
+papers feed (personal, lab and project share it), with every state above,
+polling while a request runs, a side-panel reader that draws the markdown with
+Mylo's safe renderer, and a download link. Not done: the compact form on
+**cards**, because each card would ask the server (and the resolver) on its
+own; it needs the feed payload to say whether a paper is stored. The search
+and saves pages, which open papers through their own views, do not show it
+yet. Every full-text route now also answers without its trailing slash: the
+dev proxy strips it, and Django's redirect looped.
 
 ### Phase 3 — Mylo asks before fetching (the confirmation flow, D-2)
 
