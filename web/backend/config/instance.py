@@ -168,6 +168,14 @@ SETTINGS: tuple[Setting, ...] = (
             "Members per lab.", env="LIMIT_LAB_MEMBERS", suggested=15),
     Setting("limits.lab_leads", "limit", UNLIMITED,
             "PIs (lab leads) per lab.", env="LIMIT_LAB_LEADS", suggested=5),
+    Setting("limits.fulltext_requests_per_person_day", "limit", UNLIMITED,
+            "Papers one person may ask Mycelium to fetch per day (the full-text "
+            "tool spends the instance's publisher quota). Staff can override it "
+            "for a person, lab or department in Django admin.",
+            env="LIMIT_FULLTEXT_REQUESTS_PER_PERSON_DAY", suggested=25),
+    Setting("limits.fulltext_requests_per_instance_day", "limit", UNLIMITED,
+            "Papers the whole instance may fetch on request per day.",
+            env="LIMIT_FULLTEXT_REQUESTS_PER_INSTANCE_DAY", suggested=500),
     *_tier_settings(),
     # ---- signup ----------------------------------------------------------
     Setting(
@@ -426,10 +434,12 @@ PROFILES: dict[str, dict[str, Any]] = {
     # A lab on its own computers: no limits, colleagues join by invite.
     "lab": {},
     # A department: still unlimited (the suggested numbers are in the file as
-    # comments), invite-based, with tighter nightly parallelism.
+    # comments) except paper fetches, which spend shared publisher quota;
+    # invite-based, with tighter nightly parallelism.
     "department": {
         "nightly.llm_concurrency": 16,
         "nightly.writeup_concurrency": 16,
+        "limits.fulltext_requests_per_person_day": 25,
     },
     # A whole school or university: the hosted configuration — subscriptions on
     # with today's tier numbers, a shared access code, verified email via Resend.
@@ -437,6 +447,7 @@ PROFILES: dict[str, dict[str, Any]] = {
         "billing.mode": "subscriptions",
         "limits.lab_projects": 10,
         "limits.department_projects": 30,
+        "limits.fulltext_requests_per_person_day": 25,
         "signup.mode": "code",
         "signup.verify_email": True,
         "email.provider": "resend",
@@ -446,7 +457,8 @@ PROFILES: dict[str, dict[str, Any]] = {
 PROFILE_HELP = {
     "personal": "Just you. No limits, no sign-up, no email needed.",
     "lab": "One lab. No limits; colleagues join through an invite.",
-    "department": "Several labs. No limits by default; invite-based.",
+    "department": "Several labs. No limits by default except 25 paper "
+                  "fetches per person a day; invite-based.",
     "institution": "A whole school. Subscriptions, tier limits, a shared "
                    "sign-up code and verified email.",
 }

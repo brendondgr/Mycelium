@@ -71,10 +71,14 @@ withhold features.
 **`[limits]`** — each is `"unlimited"` or a number, and a number turns on that
 one limit: `clusters`, `topics_per_cluster`, `watch_topics`,
 `personal_projects`, `lab_projects`, `department_projects`, `lab_members`,
-`lab_leads`. Staff can override a limit for one object without touching the
-file: a person's watch limit and a lab's project and member limits on the admin
-page, a department's project limit in Django admin (`/admin/`, the
-department's `project_limit`). An override wins over the file.
+`lab_leads`, `fulltext_requests_per_person_day`,
+`fulltext_requests_per_instance_day` (papers fetched on request; the department
+and institution profiles allow 25 per person). Staff can override a limit for
+one object without touching the file: a person's watch limit and a lab's
+project and member limits on the admin page, a department's project limit in
+Django admin (`/admin/`, the department's `project_limit`), and paper fetches
+for a person, lab or department in Django admin (full text → request limits).
+An override wins over the file.
 
 **`[signup]`** — `mode` is one of `closed`, `invite`, `code` (the shared
 `SIGNUP_ACCESS_CODE`), `domain` (any address at `allowed_domains`) or `open`.
@@ -131,7 +135,10 @@ in `.env` only. For example the full-text tool's publisher keys —
 `WILEY_TDM_TOKEN`, `CORE_API_KEY` — are one set for the whole instance; without
 them only those publishers' APIs are off, and
 `manage.py fulltext_sources --check` says whether a key is rejected or valid
-but not entitled from this network.
+but not entitled from this network. `[tools.fulltext] licensed_institutions`
+lists the institutions (directory names or email domains) whose verified
+members may download a copy fetched under those keys; empty means nobody, while
+open-access copies go to any verified account.
 
 ## Common changes
 

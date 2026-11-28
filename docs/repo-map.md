@@ -478,6 +478,10 @@ A task index across the three tools; each tool also has its own section below.
 | Asking for papers, checking whether they are within reach (write door) | `tools/fulltext/service.py` (`check`, `request`, `retry`, `sources`) |
 | Reading a stored paper (read door) | `tools/fulltext/read.py` (`document`, `full_text`, `availability`, `request_state`) |
 | Getting papers from the shell | `manage.py fulltext_get` — `tools/fulltext/management/commands/fulltext_get.py` |
+| The API (`api/tools/fulltext/`: items, check, requests, documents, file download, help) | `tools/fulltext/views.py`, `tools/fulltext/urls.py`, help text `tools/fulltext/help.py` |
+| Who may have a licensed copy (`licensed_institutions`), the billing gate, the demo refusal | `tools/fulltext/access.py`; the demo door's `ALWAYS_REFUSED` in `web/backend/apps/demo/middleware.py` |
+| Daily request limits and staff overrides (`FulltextLimit`, Django admin) | `tools/fulltext/limits.py`, `tools/fulltext/admin.py` |
+| Copying publisher keys from another project's `.env` without printing them | `ops/fulltext/import_keys.py` |
 
 ## Host runners & operations
 

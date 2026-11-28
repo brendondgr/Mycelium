@@ -166,3 +166,26 @@ def test_every_route_is_read_only_unless_allowed():
             assert refusal_for(method, route) is not None, (method, route)
         if not route.startswith(ALWAYS_REFUSED):
             assert refusal_for("GET", route) is None, route
+
+
+# -- full text: never fetched or downloaded in the demo ------------------------
+
+
+def test_every_full_text_route_is_refused_even_a_get():
+    routes = {r.rstrip("/") for r in _patterns(get_resolver())}
+    fulltext = {r for r in routes if r.startswith("api/tools/fulltext")}
+    assert any(r.endswith("/file") for r in fulltext)
+    for route in fulltext:
+        for method in ("GET", "HEAD", "POST"):
+            assert refusal_for(method, route) is not None, (method, route)
+
+
+def test_the_full_text_views_refuse_the_demo_viewer_themselves(demo):
+    """Layer 2: even reached without the door, the views refuse the viewer."""
+    from rest_framework.test import APIClient
+
+    c = APIClient()
+    c.force_authenticate(demo.viewer)
+    response = c.get("/api/tools/fulltext/limits/")
+    assert response.status_code == 403
+    assert response.json()["code"] == "demo_read_only"

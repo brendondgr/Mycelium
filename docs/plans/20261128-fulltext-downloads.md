@@ -1,7 +1,8 @@
 # Full-text downloads — plan
 
-**Status:** proposed 2026-11-28; decisions D-1 to D-4 settled by the owner the
-same day. Not started.
+**Status:** decisions D-1 to D-4 settled by the owner 2026-11-28. **Phase 1
+(the API) built 2026-11-28**; Phases 0 (operator) and 2–5 open. See "Phase 1
+as built" below.
 **Correlation ID:** `20261128-fulltext-downloads`
 **Owner:** Brendon (product direction). This is a working document: delete it
 when the work ships and record the outcome in `docs/changelog.md`.
@@ -163,6 +164,17 @@ Every POST registers both slash forms.
 
 Validation: `ops/test-fast.sh tools/fulltext tools/_framework/tests web/backend/apps/demo web/backend/config`,
 then `make test-fast`.
+
+**Phase 1 as built.** As above, with these differences: a retry is a new
+request (so it counts against the limit and keeps the failed one's history);
+requests take corpus papers only (`check/` also takes bare identifiers); the
+`lab` profile stays unlimited (department and institution default to 25 per
+person), so its "no limits" promise holds; staff overrides are a
+`FulltextLimit` row in Django admin, not yet on the staff admin page; and the
+`fulltext` entitlement sits on the Spore line with Mylo, which only matters
+when billing is on. Mylo now refuses to read a licensed copy to anyone not
+placed at a listed institution (D-1), and reads the demo viewer open copies
+only (D-4).
 
 ### Phase 2 — the app (frontend)
 

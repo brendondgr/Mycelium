@@ -97,6 +97,7 @@ django_content_type	ContentType
 django_session	Session
 files_storedfile	StoredFile
 fulltext_fulltextdocument	FulltextDocument
+fulltext_fulltextlimit	FulltextLimit
 fulltext_fulltextrequest	FulltextRequest
 fulltext_sourceverdict	SourceVerdict
 integrations_discordactivationcode	DiscordActivationCode

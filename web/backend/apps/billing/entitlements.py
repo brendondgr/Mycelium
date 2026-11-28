@@ -72,6 +72,9 @@ class Feature:
     # Mylo as a chat agent (tools/agent), and asking it about stored files.
     AGENT = "agent"
     AGENT_FILES = "agent_files"
+    # Asking Mycelium to fetch a paper's full text (tools/fulltext), and
+    # downloading a stored copy.
+    FULLTEXT = "fulltext"
 
     # The team line — Lab and up.
     TEAM_WORKSPACE = "team_workspace"
@@ -116,6 +119,7 @@ _SPORE = _FREE | {
     Feature.DEADLINE_REMINDERS,
     Feature.AGENT,
     Feature.AGENT_FILES,
+    Feature.FULLTEXT,
 }
 # Lab adds the shared/team line. It does **not** add BOT_SERVER — that is an add-on.
 _LAB = _SPORE | {

@@ -45,8 +45,17 @@ def _store(tmp_path):
         yield
 
 
-def caller(width="person"):
-    return SimpleNamespace(audience=SimpleNamespace(width=width, obj=None))
+def caller(width="person", user=None):
+    return SimpleNamespace(audience=SimpleNamespace(width=width, obj=None), user=user)
+
+
+def person(name, email):
+    from django.contrib.auth.models import User
+
+    user = User.objects.create_user(username=name, email=email, password="x")
+    user.profile.is_verified = True
+    user.profile.save(update_fields=["is_verified"])
+    return user
 
 
 def paper(doi="10.1/abc", licensed=False, stored=True):
@@ -165,9 +174,40 @@ def test_paper_not_stored():
     assert exc.value.code == "not_stored"
 
 
+@override_settings(FULLTEXT_LICENSED_INSTITUTIONS=["fsu.edu"])
 def test_a_subscription_paper_is_not_read_out_beyond_a_lab():
     item, _ = paper(licensed=True)
-    assert agent.fulltext_read_paper(caller("lab"), item=f"item:{item.pk}").content
+    member = person("in", "in@fsu.edu")
+    assert agent.fulltext_read_paper(
+        caller("lab", member), item=f"item:{item.pk}"
+    ).content
     with pytest.raises(FunctionError) as exc:
-        agent.fulltext_read_paper(caller("instance"), item=f"item:{item.pk}")
+        agent.fulltext_read_paper(caller("instance", member), item=f"item:{item.pk}")
     assert exc.value.code == "audience"
+
+
+@override_settings(FULLTEXT_LICENSED_INSTITUTIONS=["fsu.edu"])
+def test_a_subscription_paper_is_read_only_to_the_subscribing_institution():
+    item, _ = paper(licensed=True)
+    for who in (None, person("out", "out@gmail.com")):
+        with pytest.raises(FunctionError) as exc:
+            agent.fulltext_search_paper(
+                caller("person", who), item=f"item:{item.pk}", query="nuclei"
+            )
+        assert exc.value.code == "licensed_copy"
+
+
+def test_the_demo_viewer_reads_open_papers_but_never_licensed_ones(monkeypatch):
+    from tools.fulltext import access
+
+    monkeypatch.setattr(access, "is_demo", lambda user: True)
+    viewer = person("viewer", "viewer@fsu.edu")
+    open_item, _ = paper("10.1/open")
+    assert agent.fulltext_read_paper(
+        caller("person", viewer), item=f"item:{open_item.pk}"
+    )
+    paid, _ = paper("10.1/paid", licensed=True)
+    with override_settings(FULLTEXT_LICENSED_INSTITUTIONS=["fsu.edu"]):
+        with pytest.raises(FunctionError) as exc:
+            agent.fulltext_read_paper(caller("person", viewer), item=f"item:{paid.pk}")
+    assert exc.value.code == "licensed_copy"

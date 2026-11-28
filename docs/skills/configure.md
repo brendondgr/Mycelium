@@ -36,6 +36,12 @@ change a limit or a policy — that is exactly what this layer exists to prevent
   whole instance, never per person. Without them only the publisher APIs are
   off; `manage.py fulltext_sources --check` tells a rejected key from a valid
   one this server's network is not entitled to use.
+  `ops/fulltext/import_keys.py <other .env>` copies them from another
+  project without printing them. `[tools.fulltext] licensed_institutions`
+  names who may download a copy fetched under those keys (directory names or
+  email domains; empty = nobody), and `limits.fulltext_requests_per_person_day`
+  / `..._per_instance_day` cap fetches (staff override per person, lab or
+  department in Django admin).
 - **Tools have their own sections.** `[tools]` holds the policy for all of
   them (`strict`, `disabled`); each installed tool adds `[tools.<name>]` with
   `enabled` and the keys its `tool.py` declares (`config explain tools.<name>`

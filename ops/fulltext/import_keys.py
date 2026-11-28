@@ -122,9 +122,7 @@ def main(argv=None) -> int:
     p.add_argument("source", type=Path, help="the .env to copy keys from")
     p.add_argument("--target", type=Path, default=REPO_ROOT / ".env")
     p.add_argument("--apply", action="store_true", help="write the changes")
-    p.add_argument(
-        "--overwrite", action="store_true", help="replace keys already set"
-    )
+    p.add_argument("--overwrite", action="store_true", help="replace keys already set")
     args = p.parse_args(argv)
     for path in (args.source, args.target):
         if not path.is_file():

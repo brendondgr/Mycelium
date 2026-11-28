@@ -409,6 +409,23 @@ stream envelope (`id`, `type`, `thread`, `ts`, `payload`):
 | `files/<id>/text/?offset=&limit=` | GET | Extracted text as numbered lines plus page offsets; 409 while not ready |
 | `files/<id>/download/` | GET | The original, always as an attachment with `X-Content-Type-Options: nosniff` |
 
+### Full text — `/api/tools/fulltext/` (tool `fulltext`)
+
+Refused in the public demo (every method, `GET` included). Errors carry
+`code`, `detail` and `fix`.
+
+| Route | Methods | Purpose |
+|---|---|---|
+| `items/<content_id>/?check=0` | GET | One corpus paper: `availability` (`stored`, `open`, `subscription`, `unavailable`, `unknown`, or a resolver stop; `null` with `check=0`), `explanation`, `document` (below, or null), this person's latest `request`, `allowance` |
+| `check/` | POST | `{content_ids?, identifiers?}` (≤ 20) → `{results: [{availability, explanation, …}]}`; fetches nothing |
+| `requests/` | GET, POST | GET: own last 50. POST `{content_ids}` (≤ 20) → 202 `{results: [{content_id, document \| request \| error}], allowance}`. 403 unverified or `not_entitled`; 404 not corpus papers; 429 `limit_reached` (all or nothing) |
+| `requests/<id>/` | GET | `{id, content_id, status, finished, explanation, retryable, next_steps, document_id, …}`; own requests only |
+| `requests/<id>/retry/` | POST | 202 with a new request; 409 `still_running` / `already_stored` / `not_retryable` |
+| `documents/<id>/` | GET | `{id, title, doi, pmid, pmcid, arxiv_id, source, source_url, licensed, chars, original_kind, has_original, content_id, fetched_at, may_read}` |
+| `documents/<id>/markdown/` | GET | `{document, markdown}`; 403 `licensed_copy` |
+| `documents/<id>/file/` | GET | The original as an attachment (`nosniff`); 403 `licensed_copy`, 404 `no_original` |
+| `sources/`, `limits/`, `help/`, `help/<topic>/` | GET | Sources and why one is off; `{person, instance}` allowances (`per_day`, `used_today`, `left_today`, `resets_at`); help text |
+
 ### Health — `/api/health/`
 
 Unauthenticated liveness check.

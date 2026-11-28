@@ -10,6 +10,8 @@ limits.lab_projects	limit	None	LIMIT_LAB_PROJECTS
 limits.department_projects	limit	None	LIMIT_DEPARTMENT_PROJECTS
 limits.lab_members	limit	None	LIMIT_LAB_MEMBERS
 limits.lab_leads	limit	None	LIMIT_LAB_LEADS
+limits.fulltext_requests_per_person_day	limit	None	LIMIT_FULLTEXT_REQUESTS_PER_PERSON_DAY
+limits.fulltext_requests_per_instance_day	limit	None	LIMIT_FULLTEXT_REQUESTS_PER_INSTANCE_DAY
 limits.tiers.free.clusters	limit	3	-
 limits.tiers.free.topics_per_cluster	limit	2	-
 limits.tiers.free.watch_topics	limit	6	-

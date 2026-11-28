@@ -13,7 +13,7 @@ abstracts.
 | Exports | `read`, `service`, `events` |
 | Config | `[tools.fulltext]` in `mycelium.toml` |
 | Nightly stages | — |
-| API | — (an API comes later, inside this folder) |
+| API | `api/tools/fulltext/` (`views.py`, `urls.py`; help at `help/`) |
 
 ## The engine
 
@@ -91,25 +91,68 @@ the same 403), `quota exhausted`, or `unreachable`.
 | Run requests: answer stored papers from the store, fetch the rest, store, audit, publish | `jobs.py`, Celery task `tools.fulltext.run_requests` in `tasks.py` |
 | Switch-offs, strikes and throttles in Redis (its own database, default 7), so workers agree | `state.py` |
 
-One store per instance: everything fetched is readable by every signed-in user.
-A fetch of licensed content (Elsevier, Wiley, Crossref publisher links,
+One store per instance. An open copy is readable by every signed-in, verified
+user; a copy fetched under the instance's publisher keys (`licensed`) only by
+accounts verified at an institution in `licensed_institutions` (see "Who may
+have what" below). A fetch of licensed content (Elsevier, Wiley, Crossref publisher links,
 Springer's subscription endpoint) writes an audit event,
 `fulltext.licensed_fetch`. The `fulltext.retrieved` event fires once per newly
 stored paper (`events.py`).
+
+## The API
+
+`api/tools/fulltext/` (`views.py`), refused to the public demo both at its
+door and in the views. `GET help/` explains it to a script or an agent.
+
+| Route | Method | Does |
+|---|---|---|
+| `items/<content_id>/` | GET | one corpus paper: availability (`?check=0` skips the lookup), the stored document, this person's latest request, their allowance |
+| `check/` | POST | `{content_ids}` and/or `{identifiers}` (up to 20): availability, fetches nothing |
+| `requests/` | GET, POST | this person's last 50 requests; `{content_ids}` (up to 20) queues one request per paper not already stored or running, all or nothing against the limit (429 `limit_reached`) |
+| `requests/<id>/` | GET | where it stands (own requests only) |
+| `requests/<id>/retry/` | POST | a new request for a finished, `retryable` failure; counts against the limit |
+| `documents/<id>/` | GET | metadata and `may_read` |
+| `documents/<id>/markdown/`, `documents/<id>/file/` | GET | the text, or the original as an attachment; licensed copies per `access.py` |
+| `sources/`, `limits/`, `help/<topic>/` | GET | what the instance can reach, the allowance, the help topics |
+
+Asking needs a verified address and, while billing is enforced, the
+`fulltext` feature (Spore and up). Every request is audited
+(`fulltext.request`).
+
+### Who may have what (`access.py`)
+
+- Open copies: any signed-in, verified account.
+- Licensed copies (file, markdown, and Mylo reading them): only accounts placed
+  at an institution in `[tools.fulltext] licensed_institutions`, by a verified
+  address or an operator's grant, never a typed affiliation. Entries are
+  directory names (`Florida State University`) or email domains (`fsu.edu`).
+  Empty: nobody. Downloads and reads are audited
+  (`fulltext.licensed_download`, `fulltext.licensed_read`), and so are refusals
+  (`fulltext.licensed_refused`).
+
+### Limits (`limits.py`)
+
+`limits.fulltext_requests_per_person_day` and
+`limits.fulltext_requests_per_instance_day` in `mycelium.toml` (unlimited on
+the personal and lab profiles, 25 per person on department and institution).
+Staff override them for a person, lab or department with a `FulltextLimit` row
+in Django admin: the person's own row wins, else the most generous of their
+labs' and departments' rows. Every request row counts; a paper already stored
+costs nothing.
 
 ## What Mylo can read
 
 `agent.py` gives the Mylo agent `fulltext_availability`, `fulltext_read_paper`
 and `fulltext_search_paper` (line-numbered, with sections, always treated as
 untrusted text) and the `doc:` reference kind, through `Tool.agent`. A paper
-stored under the instance's publisher licence is shown to a lab at most; an
-open one to anyone. This tool never imports the agent. Fetching a paper not
+stored under the instance's publisher licence is shown to a lab at most, and
+only to someone verified at a subscribing institution; an open one to anyone,
+the public demo's viewer included. This tool never imports the agent. Fetching a paper not
 yet stored (`request`) spends publisher quota and is not offered to Mylo.
 
 ## Doors
 
-The tool's whole interface in this pass (no HTTP API yet; one comes later,
-inside this folder, calling these).
+What other code calls; the API above is built on these.
 
 `service.py` — make it do something:
 

@@ -8,7 +8,8 @@ for a later pass.
 
 Paper text is untrusted (it came from outside), and it is line-numbered so an
 answer can cite ``#n:120`` or ``#n §Methods``. A paper read under the
-instance's subscription (``licensed``) is shown no wider than a lab; an open
+instance's subscription (``licensed``) is shown no wider than a lab, and
+only to someone verified at a subscribing institution (``access``); an open
 paper may be shown anywhere the item may.
 """
 
@@ -167,7 +168,26 @@ def _doc(caller, item=None, document=None):
             "subscription and can't be quoted to everyone here.",
             "Ask me in a DM.",
         )
+    if doc.licensed and not _may_read_licensed(caller):
+        raise FunctionError(
+            "licensed_copy",
+            "This paper came through the instance's publisher subscription, and "
+            "only people verified at a subscribing institution may read it.",
+            "Answer from the abstract (corpus_item) and say the full text is "
+            "a subscription copy.",
+        )
     return doc, info
+
+
+def _may_read_licensed(caller) -> bool:
+    """D-1: a subscription copy is read only to someone who could download it;
+    never to a guest or the public demo's viewer (D-4)."""
+    from . import access
+
+    user = getattr(caller, "user", None)
+    if user is None or access.is_demo(user):
+        return False
+    return access.placed_at_licensed_institution(user)
 
 
 def _lines(doc) -> list[str]:

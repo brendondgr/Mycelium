@@ -64,7 +64,10 @@ fourth, fulltext, is the first new one: it gets the paper itself (from PubMed
 Central, Europe PMC, arXiv and the open-access locators, plus Elsevier,
 Springer Nature and Wiley when the operator sets the instance's keys) and keeps
 the original and a markdown rendering, as the read path later tools use for
-whole papers. It has no API or app surface yet.
+whole papers. Its API (`/api/tools/fulltext/`) lets a person check, request
+and download papers, with subscription copies limited to the institutions the
+operator lists and daily limits the operator sets; the app's control and
+Mylo's ask-first fetch are next (`docs/plans/20261128-fulltext-downloads.md`).
 
 **Foundation & identity.** Monorepo, service boundaries, Compose stack, and
 secrets management. Session auth with CSRF, a configurable sign-up gate (its

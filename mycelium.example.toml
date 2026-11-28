@@ -48,6 +48,12 @@ department_projects = "unlimited"        # suggested: 30; env LIMIT_DEPARTMENT_P
 lab_members = "unlimited"                # suggested: 15; env LIMIT_LAB_MEMBERS
 # PIs (lab leads) per lab.
 lab_leads = "unlimited"                  # suggested: 5; env LIMIT_LAB_LEADS
+# Papers one person may ask Mycelium to fetch per day (the full-text tool
+# spends the instance's publisher quota). Staff can override it for a person,
+# lab or department in Django admin.
+fulltext_requests_per_person_day = "unlimited" # suggested: 25; env LIMIT_FULLTEXT_REQUESTS_PER_PERSON_DAY
+# Papers the whole instance may fetch on request per day.
+fulltext_requests_per_instance_day = "unlimited" # suggested: 500; env LIMIT_FULLTEXT_REQUESTS_PER_INSTANCE_DAY
 
 # Per-tier limits, used only when billing.mode = "subscriptions".
 [limits.tiers.free]
@@ -355,6 +361,7 @@ enabled = true
 # concurrency = 4                        # env FULLTEXT_CONCURRENCY
 # disable_ttl_hours = 6.0                # env FULLTEXT_DISABLE_TTL_HOURS
 # data_dir = ""                          # env FULLTEXT_DATA_DIR
+# licensed_institutions = []             # env FULLTEXT_LICENSED_INSTITUTIONS
 # redis_url = ""                         # env FULLTEXT_REDIS_URL
 # elsevier_api_key: secret, set $ELSEVIER_API_KEY in .env
 # elsevier_inst_token: secret, set $ELSEVIER_INST_TOKEN in .env

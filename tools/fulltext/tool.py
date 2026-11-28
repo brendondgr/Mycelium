@@ -1,6 +1,6 @@
 """The fulltext tool's declaration. Standard library and spec imports only."""
 
-from tools._framework.spec import Setting, Tool
+from tools._framework.spec import Mount, Setting, Tool
 
 #: The default order sources are tried in (the engine's DEFAULT_ORDER; a test
 #: holds the two equal).
@@ -89,6 +89,18 @@ class FulltextTool(Tool):
             django="FULLTEXT_DATA_DIR",
         ),
         Setting(
+            "licensed_institutions",
+            "list",
+            [],
+            "Institutions whose verified members may download a paper fetched "
+            "under the instance's publisher subscription, by name as the "
+            'affiliation directory spells it or by email domain ("fsu.edu"). '
+            "Empty: nobody downloads a subscription copy. Open-access copies go "
+            "to any verified account.",
+            env="FULLTEXT_LICENSED_INSTITUTIONS",
+            django="FULLTEXT_LICENSED_INSTITUTIONS",
+        ),
+        Setting(
             "redis_url",
             "str",
             "",
@@ -129,4 +141,4 @@ class FulltextTool(Tool):
     health = "tools.fulltext.health:check"
     agent = "tools.fulltext.agent"
     stages = ()
-    mounts = ()  # no API yet; one comes later, inside this folder
+    mounts = (Mount("api/tools/fulltext/"),)

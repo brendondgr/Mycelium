@@ -2,8 +2,10 @@
 
 Files live on disk under ``data/fulltext/files/`` (see :mod:`.store`); a
 document row records where, what the paper is, and where it came from. One
-instance shares one store: everything fetched, open or licensed through the
-instance's keys, is readable by every signed-in user of the instance.
+instance shares one store. An open copy is readable by every signed-in,
+verified user; a copy fetched under the instance's publisher keys
+(``licensed``) only by accounts verified at an institution in
+``[tools.fulltext] licensed_institutions`` (see :mod:`.access`).
 """
 
 from __future__ import annotations
@@ -186,3 +188,39 @@ class SourceVerdict(models.Model):
 
     def __str__(self) -> str:
         return f"{self.source} {self.key}: {self.outcome}"
+
+
+class FulltextLimit(models.Model):
+    """A staff-set daily request limit for one person, lab or department.
+
+    Wins over ``limits.fulltext_requests_per_person_day`` in ``mycelium.toml``
+    (see :mod:`.limits`): a person's own row first, else the most generous row
+    among the labs and departments they belong to. An empty ``per_day`` means
+    unlimited.
+    """
+
+    class Scope(models.TextChoices):
+        USER = "user", "Person"
+        LAB = "lab", "Lab"
+        DEPARTMENT = "department", "Department"
+
+    scope = models.CharField(max_length=12, choices=Scope.choices)
+    object_id = models.CharField(
+        max_length=64, help_text="The person's, lab's or department's id."
+    )
+    per_day = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Papers per person per day; empty = unlimited."
+    )
+    note = models.CharField(max_length=300, blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["scope", "object_id"], name="fulltext_limit_unique"
+            )
+        ]
+
+    def __str__(self) -> str:
+        cap = "unlimited" if self.per_day is None else f"{self.per_day}/day"
+        return f"{self.scope} {self.object_id}: {cap}"

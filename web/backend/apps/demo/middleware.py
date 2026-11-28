@@ -58,7 +58,9 @@ WRITE_ALLOWED = frozenset(
 )
 
 #: Route prefixes refused whatever the method: signing in or out, the account's
-#: own secrets, and the staff surfaces.
+#: own secrets, the staff surfaces, and full text (a paper download is a GET,
+#: and the demo never fetches or hands out papers; the tool's views refuse the
+#: demo viewer too).
 ALWAYS_REFUSED = (
     "api/auth/login",
     "api/auth/logout",
@@ -66,6 +68,7 @@ ALWAYS_REFUSED = (
     "api/auth/password",
     "api/auth/email",
     "api/admin",
+    "api/tools/fulltext",
 )
 
 #: ``detail`` first: the app's form errors show the first string they find.
