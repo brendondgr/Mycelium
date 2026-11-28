@@ -29,7 +29,24 @@ the API, a developer CLI, the web chat panel and Discord.
   build the `Caller`.
 - **Functions come from tools.** Any loaded tool contributes functions and
   reference kinds through `Tool.agent` (`tools/_framework/agentspec.py`); the
-  agent's own are in `functions/`. Only `read` functions load.
+  agent's own are in `functions/`. `read` and `external` functions load;
+  `write` and `destructive` are refused at registration.
+- **Nothing external runs without the asker's yes.** A function of risk
+  `external` (reaches outside Mycelium: `fulltext_request_paper` fetches a
+  paper) is offered only in `ask` mode (`permissions.mode_for`: the instance's
+  `[tools.agent] max_risk = "external"`, someone with an account asking, never
+  the public demo's viewer or a guest; an org policy that chose `read`
+  narrows it). The gate answers its call `confirm`; dispatch runs the
+  function's `prepare` step (settles "already stored", "no identifiers",
+  "limit spent" without asking) and returns a proposal; the loop writes an
+  `approval` card and ends the turn `waiting` (`approvals.py`). Only the
+  asker answers (`service.approve`, `POST threads/<id>/approve/`), within 24
+  hours, and the gate decides again at the click and again in the worker; a
+  no, an expired card, or a new message instead tells Mylo nothing ran. The
+  web shows Fetch / Not now above the composer; Discord shows them only where
+  the asker alone sees them (a DM, a private answer, or the ephemeral message
+  **Review** opens in a shared channel); the CLI asks yes or no. There is no
+  "always" yet (`EXP-2026-11-029`).
 - **Lists say whether they are complete.** The feed functions (`feeds_slate`,
   `feeds_saved`, `feeds_deadlines`, `projects_feed`) share `functions/lists.py`:
   a deadline filter (`due_from`, `due_to`, `deadline`, `types`) is applied in
@@ -141,7 +158,8 @@ the API, a developer CLI, the web chat panel and Discord.
 ## Doors
 
 - `service.py` — threads (create, list, update, delete, fork, export), send
-  (queue, steer), answer, cancel, subscribe, preferences, org policy, catalog,
+  (queue, steer; a message sent while a card is open answers it "not now"),
+  answer, approve, cancel, subscribe, preferences, org policy, catalog,
   status. Surfaces reach it with `tools._framework.services.get("agent")`.
 - `read.py` — `thread_count`, `learning_enabled_for`.
 - `events.py` — `agent.thread_quiet`.

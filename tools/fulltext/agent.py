@@ -1,10 +1,17 @@
 """What the fulltext tool gives the Mylo agent: whether a paper's full text is
-stored or within reach, and reading or searching a stored one.
+stored or within reach, reading or searching a stored one, and — only after
+the person who asked says yes — fetching one.
 
 Declared with ``tools._framework.agentspec`` only; this module never imports
-the agent tool, so either can be disabled without the other. Nothing here
-fetches a paper: that uses the operator's publisher quota and is a ``write``
-for a later pass.
+the agent tool, so either can be disabled without the other.
+``fulltext_request_paper`` is risk ``external``: it spends the operator's
+publisher quota and the person's daily allowance, so the agent's gate turns
+each call into an approval card ("Get the full text of …?  Fetch / Not now"),
+and it runs only on a yes. Its ``prepare`` step settles everything that does
+not need a yes first (already stored, already being fetched, no identifiers,
+the limit spent), so nobody is asked a question whose yes would fail. It is
+never offered to a guest or the public demo's viewer, and refuses them itself
+too (fulltext plan, D-2 and D-4).
 
 Paper text is untrusted (it came from outside), and it is line-numbered so an
 answer can cite ``#n:120`` or ``#n §Methods``. A paper read under the
@@ -16,11 +23,13 @@ paper may be shown anywhere the item may.
 from __future__ import annotations
 
 import re
+import time
 import uuid
 
 from tools._framework.agentspec import (
     AgentFunction,
     FunctionError,
+    Proposal,
     RefInfo,
     RefKind,
     Result,
@@ -33,10 +42,25 @@ H = "tools.fulltext.agent"
 WINDOW = 160
 #: Characters per line before it is cut (very long paragraphs).
 LINE_CHARS = 1200
+#: How long a fetch Mylo started is waited for before the turn goes on (most
+#: open-access papers arrive in well under this), and how often it is looked at.
+WAIT_SECONDS = 45
+POLL_SECONDS = 2
 _HEADING = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 
 
-def _f(name, activity, summary, description, handler, *, params, required=(), output):
+def _f(
+    name,
+    activity,
+    summary,
+    description,
+    handler,
+    *,
+    params,
+    required=(),
+    output,
+    guest="public",
+):
     return AgentFunction(
         name=name,
         activity=activity,
@@ -48,7 +72,7 @@ def _f(name, activity, summary, description, handler, *, params, required=(), ou
         output=output,
         scopes=ALL,
         min_role={},
-        guest="public",
+        guest=guest,
     )
 
 
@@ -98,6 +122,67 @@ FUNCTIONS = (
         params={"item": _ITEM, "document": _DOC, "query": {"type": "string"}},
         required=("query",),
         output="lab",
+    ),
+)
+
+FUNCTIONS += (
+    AgentFunction(
+        name="fulltext_request_paper",
+        activity="Getting the full text of {item}",
+        summary="Fetch a paper's full text (asks the person first).",
+        description="Fetch the full text of a paper Mycelium does not hold yet, "
+        "from a legal copy (open access, or the instance's publisher keys). The "
+        "person is asked first and nothing happens without their yes; it uses one "
+        "of their daily paper requests. Use it when the abstract cannot answer "
+        "what was asked and fulltext_availability says a copy can be had. If they "
+        "say not now, answer from what you have and say so.",
+        parameters={
+            "type": "object",
+            "properties": {"item": _ITEM},
+            "required": ["item"],
+        },
+        handler=f"{H}:fulltext_request_paper",
+        prepare=f"{H}:prepare_request_paper",
+        risk="external",
+        output="instance",
+        scopes=ALL,
+        min_role={},
+        guest=None,
+    ),
+    _f(
+        "fulltext_request_status",
+        "Checking a paper request",
+        "Where the person's paper requests stand.",
+        "Where the person's own full-text requests stand: for one paper (item), or "
+        "their latest ten. Says whether each was stored, is still running, or why "
+        "it failed.",
+        "fulltext_request_status",
+        params={"item": _ITEM},
+        output="person",
+        guest=None,
+    ),
+    _f(
+        "fulltext_sources",
+        "Checking where papers can come from",
+        "Which sources this Mycelium can fetch papers from.",
+        "Which full-text sources this instance can use (open-access archives, and "
+        "the publishers it holds keys for), and why any are off. No paper is "
+        "fetched.",
+        "fulltext_sources",
+        params={},
+        output="instance",
+    ),
+    _f(
+        "fulltext_stored",
+        "Looking at the papers already stored here",
+        "Papers already stored for this person, lab or project.",
+        "Papers whose full text Mycelium already holds because someone here asked "
+        "for it: the person's own (a personal thread), or anyone in this lab or "
+        "project's lab. Read one with fulltext_read_paper.",
+        "fulltext_stored",
+        params={"query": {"type": "string", "description": "Words in the title."}},
+        output="lab",
+        guest=None,
     ),
 )
 
@@ -255,8 +340,10 @@ def fulltext_availability(caller, item):
             )
     elif state not in ("stored", "invalid_identifier", "not_found", "unavailable"):
         lines.append(
-            "It is not stored yet; Mylo can't fetch papers in this release. The "
-            "person can request it in the app."
+            "It is not stored yet. If the abstract can't answer the question and "
+            "fulltext_request_paper is offered to you, call it: the person is "
+            "asked whether to fetch it. Otherwise they can ask for it from the "
+            "paper in the app."
         )
     return Result(content="\n".join(lines), refs=refs)
 
@@ -355,3 +442,223 @@ def fulltext_search_paper(caller, query, item=None, document=None):
         "offset=<line>)."
     )
     return Result(content="\n".join(out), refs=[info], untrusted=True)
+
+
+# --------------------------------------------------------------------------- #
+# Fetching (risk external: runs only after the asker's yes)
+# --------------------------------------------------------------------------- #
+
+
+def _paper(token):
+    row = _item(token)
+    if row.type != "paper":
+        raise FunctionError(
+            "not_a_paper", "Only papers have a full text to fetch.", "Pass a paper."
+        )
+    return row
+
+
+def _title(row) -> str:
+    return str((row.metadata or {}).get("title") or "this paper")[:160]
+
+
+def _settled(caller, row):
+    """Everything about this request that needs no yes: who may ask, and a
+    paper that is stored, being fetched, or cannot be looked up. Returns a
+    :class:`Result` when nothing needs doing; raises when it cannot be done."""
+    from . import asking
+
+    user = getattr(caller, "user", None)
+    try:
+        asking.check_person(user)
+    except asking.NotAllowed as no:
+        raise FunctionError(no.code, no.detail, no.fix) from None
+    doc = asking.stored(row)
+    if doc is not None:
+        info = _doc_info(doc)
+        return Result(
+            content=f"Already stored ({doc.source}). Read it with "
+            f"fulltext_read_paper(document='{{ref:{info.ref}}}').",
+            refs=[info],
+        )
+    running = asking.running_for(user, row)
+    if running is not None:
+        return Result(
+            content="This paper is already being fetched for the person. Check "
+            "with fulltext_request_status(item=...) in a moment."
+        )
+    if not asking.ids_of(row):
+        raise FunctionError(
+            "invalid_identifier",
+            "The paper has no DOI, PMID, PMCID or arXiv id, so it can't be looked up.",
+            "Answer from the abstract and say so.",
+        )
+    try:
+        asking.check_limit(user)
+    except asking.NotAllowed as no:
+        raise FunctionError(no.code, no.detail, no.fix) from None
+    return None
+
+
+def prepare_request_paper(caller, item):
+    """What the person is asked: "Get the full text of “Title”?"."""
+    from . import limits
+
+    row = _paper(item)
+    done = _settled(caller, row)
+    if done is not None:
+        return done
+    allowance = limits.for_person(caller.user)
+    if allowance.cap is None:
+        detail = (
+            "Mycelium looks for a legal copy: open access first, then the "
+            "publishers this instance holds keys for."
+        )
+    else:
+        detail = (
+            f"Uses 1 of your {allowance.cap} paper requests today "
+            f"({allowance.left} left)."
+        )
+    return Proposal(summary=f"Get the full text of “{_title(row)}”", detail=detail)
+
+
+def fulltext_request_paper(caller, item):
+    """Start the request (the checks again: time passed since the card), then
+    wait a little for it, so Mylo can usually read the paper in this turn."""
+    from . import asking, read
+
+    row = _paper(item)
+    done = _settled(caller, row)
+    if done is not None:
+        return done
+    req = asking.start(caller.user, row, via="mylo")
+    deadline = time.monotonic() + WAIT_SECONDS
+    state = read.request_state(req.pk)
+    while state is not None and not state.finished and time.monotonic() < deadline:
+        time.sleep(POLL_SECONDS)
+        state = read.request_state(req.pk)
+    if state is None or not state.finished:
+        return Result(
+            content="Asked for the full text; it is still being fetched. Answer "
+            "from the abstract for now and say the full text is on its way; it "
+            "will appear on the paper in the app, and fulltext_request_status "
+            "says where it stands."
+        )
+    if state.document_id:
+        doc = read.document_by_id(uuid.UUID(state.document_id))
+        if doc is not None:
+            info = _doc_info(doc)
+            return Result(
+                content=f"Fetched and stored ({doc.source}). Read it now with "
+                f"fulltext_read_paper(document='{{ref:{info.ref}}}').",
+                refs=[info],
+            )
+    return Result(
+        content="Could not get the full text: "
+        + (state.explanation or "no legal copy was found.")
+        + (" Trying again later may work." if state.retryable else "")
+        + " Answer from the abstract and say so."
+    )
+
+
+def fulltext_request_status(caller, item=None):
+    from .models import FulltextRequest
+
+    user = getattr(caller, "user", None)
+    if user is None:
+        raise FunctionError("no_account", "Only people with an account ask for papers.")
+    rows = FulltextRequest.objects.filter(requester=user).select_related("content_item")
+    if item:
+        rows = rows.filter(content_item=_item(item))
+    rows = list(rows.order_by("-created_at")[: 1 if item else 10])
+    if not rows:
+        return Result(
+            content="The person has not asked for "
+            + ("this paper." if item else "any papers yet.")
+        )
+    lines = []
+    for r in rows:
+        title = _title(r.content_item) if r.content_item else str(r.identifier)[:120]
+        state = "still running" if not r.finished else r.status.replace("_", " ")
+        line = f"- “{title}”: {state}"
+        if r.finished and r.explanation and r.status != "full_text":
+            line += f" ({r.explanation})"
+        lines.append(line)
+    return Result(content="\n".join(lines))
+
+
+def fulltext_sources(caller):
+    from . import service
+
+    rows = service.sources()
+    on = [r["label"] for r in rows if r.get("available")]
+    off = [
+        f"{r['label']} ({r.get('reason') or 'off'})"
+        for r in rows
+        if not r.get("available")
+    ]
+    out = ["Sources this Mycelium can fetch from: " + (", ".join(on) or "none")]
+    if off:
+        out.append("Off here: " + "; ".join(off))
+    return Result(content="\n".join(out))
+
+
+def fulltext_stored(caller, query=None):
+    """Stored papers someone in this place asked for (never who asked)."""
+    from .models import FulltextRequest
+
+    user = getattr(caller, "user", None)
+    scope = caller.scope
+    if scope.kind == "personal":
+        if width_rank(caller.audience.width) > width_rank("person"):
+            raise FunctionError(
+                "audience",
+                "Your own papers can't be listed to everyone here.",
+                "Ask me in a DM.",
+            )
+        people = [user.pk] if user is not None else []
+    else:
+        lab = scope.lab
+        if lab is None:
+            raise FunctionError(
+                "no_lab",
+                "Stored papers are listed per person or per lab.",
+                "Ask in a lab thread or a personal one.",
+            )
+        from apps.accounts.models import LabMembership
+
+        people = list(
+            LabMembership.objects.filter(lab=lab).values_list("user_id", flat=True)
+        )
+    rows = (
+        FulltextRequest.objects.filter(
+            requester_id__in=people,
+            status=FulltextRequest.Status.FULL_TEXT,
+            document__isnull=False,
+        )
+        .select_related("document")
+        .order_by("-finished_at")
+    )
+    if query:
+        rows = rows.filter(document__title__icontains=str(query))
+    seen, refs, lines = set(), [], []
+    from . import read
+
+    for r in rows[:200]:
+        if r.document_id in seen:
+            continue
+        seen.add(r.document_id)
+        doc = read.document_by_id(r.document_id)
+        if doc is None:
+            continue
+        info = _doc_info(doc)
+        refs.append(info)
+        lines.append(
+            f"- {{ref:{info.ref}}} {doc.title or 'untitled'}"
+            + (" (subscription copy)" if doc.licensed else "")
+        )
+        if len(lines) >= 20:
+            break
+    if not lines:
+        return Result(content="No papers are stored here yet.")
+    return Result(content="\n".join(lines), refs=refs)

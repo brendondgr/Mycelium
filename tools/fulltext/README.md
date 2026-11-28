@@ -147,8 +147,21 @@ and `fulltext_search_paper` (line-numbered, with sections, always treated as
 untrusted text) and the `doc:` reference kind, through `Tool.agent`. A paper
 stored under the instance's publisher licence is shown to a lab at most, and
 only to someone verified at a subscribing institution; an open one to anyone,
-the public demo's viewer included. This tool never imports the agent. Fetching a paper not
-yet stored (`request`) spends publisher quota and is not offered to Mylo.
+the public demo's viewer included. This tool never imports the agent.
+
+Fetching a paper not yet stored spends publisher quota, so
+`fulltext_request_paper` is risk `external`: offered only where the instance
+set `[tools.agent] max_risk = "external"`, and run only after the person who
+asked says yes on Mylo's approval card. Its `prepare` step answers a stored or
+already-running paper without asking, and refuses (before anyone is asked)
+an unverified or unentitled account, the demo, a paper without identifiers and
+a spent daily limit. It starts the request through `asking.py`, the same code
+as the app's button, so the limits, the audit row (`via: "mylo"`) and the
+licence rules are the same; it waits up to 45 s so Mylo can usually read the
+paper in the same turn. `fulltext_request_status` (the person's own
+requests), `fulltext_sources` (what this instance can reach) and
+`fulltext_stored` (papers someone in the person's lab asked for, never who)
+are reads.
 
 ## Doors
 

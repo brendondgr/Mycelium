@@ -415,8 +415,13 @@ def decide(
     *,
     owner: str | None = None,
     mode: str = "read",
+    approved: bool = False,
 ) -> Decision:
-    """Decide one function for one caller. ``args=None`` is the catalog check."""
+    """Decide one function for one caller. ``args=None`` is the catalog check.
+
+    ``approved`` is the asker's yes to this very call (an ``approval_reply``
+    the loop or ``service.approve`` checked): layer 8 then lets a ``confirm``
+    through, and every other layer is decided again as usual."""
     from .registry import registry
 
     reg = registry()
@@ -479,7 +484,9 @@ def decide(
                 f"Your {'lab' if policy.lab_id else 'department'} has turned "
                 f"off {group} for Mylo.",
             )
-        if _RISK_ORDER.index(fn.risk) > _RISK_ORDER.index(policy.max_risk or "read"):
+        if policy.max_risk in _RISK_ORDER and _RISK_ORDER.index(
+            fn.risk
+        ) > _RISK_ORDER.index(policy.max_risk):
             return _deny(4, "org_risk", "Your organization lets Mylo only read.")
 
     # 5. scope and role (a guest: the function's guest level first)
@@ -568,8 +575,10 @@ def decide(
             "Mylo can't change anything; it only reads.",
             "Say what the person can do in the app instead.",
         )
-    if verdict == "confirm":
-        return Decision("confirm", 8, "confirm", f"{fn.name} needs your confirmation.")
+    if verdict == "confirm" and not approved:
+        return Decision(
+            "confirm", 8, "confirm", f"{fn.name} needs the asker's yes first."
+        )
 
     # 9. audience
     if width_rank(fn.output) < width_rank(caller.audience.width):
@@ -580,6 +589,28 @@ def decide(
             "Ask me in a DM.",
         )
     return ALLOW
+
+
+def mode_for(caller) -> str:
+    """The mode a turn runs in. ``ask`` (a function that reaches outside
+    Mycelium is proposed, and runs once the asker says yes) when the instance
+    allows more than reading and someone with an account is asking; ``read``
+    for everyone else. A guest has nobody to say yes on their behalf, and the
+    public demo's viewer is never offered a fetch (fulltext plan, D-4). The
+    org policy and the person's own settings narrow further in ``decide``."""
+    if config.get("max_risk") == "read" or caller.user is None:
+        return "read"
+    from apps.demo.world import is_demo_user
+
+    if is_demo_user(caller.user):
+        return "read"
+    return "ask"
+
+
+def offered(decision: Decision) -> bool:
+    """Whether the model is shown the function: it may run now, or it may be
+    proposed for the asker's yes."""
+    return decision.verdict in ("allow", "confirm")
 
 
 def catalog(caller, *, mode: str = "read") -> list[tuple[AgentFunction, Decision]]:

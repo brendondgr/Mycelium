@@ -13,7 +13,7 @@ from rest_framework.renderers import BaseRenderer, JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import refs, service
+from . import config, refs, service
 from .service import ServiceError
 from .surfaces import web
 
@@ -207,6 +207,26 @@ class AnswerView(_Base):
         )
 
 
+class ApproveView(_Base):
+    """The asker's Fetch / Not now on an approval card:
+    ``{"call_id": ..., "approve": true|false}``."""
+
+    def post(self, request, thread_id):
+        thread = self.thread(request, thread_id)
+        approve = request.data.get("approve")
+        if not isinstance(approve, bool):
+            raise ServiceError("bad_approve", "Say approve: true or false.")
+        return Response(
+            service.approve(
+                web.caller(request, thread),
+                thread,
+                str(request.data.get("call_id") or ""),
+                approve,
+            ),
+            status=202,
+        )
+
+
 class CancelView(_Base):
     def post(self, request, thread_id):
         thread = self.thread(request, thread_id)
@@ -382,12 +402,14 @@ class PolicyView(_Base):
         guests = {
             "discord_guests_ceiling": service.guest_ceiling(),
             "discord_guests_in_force": service.guest_level_in_force(kind, org),
+            # "" = not chosen: the instance's ceiling applies.
+            "max_risk_ceiling": config.get("max_risk"),
         }
         if policy is None:
             return {
                 "groups_off": [],
                 "discord_channels_off": [],
-                "max_risk": "read",
+                "max_risk": "",
                 "members_inform_org": True,
                 "discord_guests": service.org_guest_level(kind, org),
                 **guests,

@@ -241,6 +241,37 @@ async def stop(handle, discord_user_id: str) -> str:
     return getattr(out, "message", "") if out else ""
 
 
+def _approval_sync(turn_id: int, discord_user_id: str):
+    surface = _surface()
+    if surface is None:
+        return {"refusal": AGENT_OFF}
+    out = surface.approval_card(int(turn_id), discord_user_id=str(discord_user_id))
+    if isinstance(out, surface.Refusal):
+        return {"refusal": out.message, "code": out.code}
+    return {"card": out}
+
+
+async def approval_card(turn_id: int, discord_user_id: str) -> dict:
+    """``{"card": {...}}`` for the asker of the turn, or ``{"refusal": …}``."""
+    return await mycelium.db(_approval_sync, int(turn_id), str(discord_user_id))
+
+
+def _approve_sync(turn_id: int, discord_user_id: str, yes: bool):
+    surface = _surface()
+    if surface is None:
+        return {"refusal": AGENT_OFF}
+    out = surface.approve(int(turn_id), discord_user_id=str(discord_user_id), yes=yes)
+    if isinstance(out, surface.Refusal):
+        return {"refusal": out.message, "code": out.code}
+    return {"handle": out}
+
+
+async def approve(turn_id: int, discord_user_id: str, yes: bool) -> dict:
+    """The asker's Fetch (``yes``) or Not now: ``{"handle": Handle}`` to
+    follow to the answer, or ``{"refusal": sentence}``."""
+    return await mycelium.db(_approve_sync, int(turn_id), str(discord_user_id), yes)
+
+
 async def handle_for(turn_id: int):
     def run():
         surface = _surface()

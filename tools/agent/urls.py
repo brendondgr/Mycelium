@@ -24,6 +24,11 @@ urlpatterns = [
         "threads/<uuid:thread_id>/answer/", views.AnswerView.as_view(), "agent-answer"
     ),
     *both(
+        "threads/<uuid:thread_id>/approve/",
+        views.ApproveView.as_view(),
+        "agent-approve",
+    ),
+    *both(
         "threads/<uuid:thread_id>/cancel/", views.CancelView.as_view(), "agent-cancel"
     ),
     *both("threads/<uuid:thread_id>/fork/", views.ForkView.as_view(), "agent-fork"),

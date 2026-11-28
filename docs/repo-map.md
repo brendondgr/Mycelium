@@ -430,7 +430,8 @@ A task index across the three tools; each tool also has its own section below.
 | Declaring a function or reference kind another tool gives Mylo (`Tool.agent`) | `tools/_framework/agentspec.py`; reaching a loaded tool's door without importing it: `tools/_framework/services.py` |
 | Threads, the event log, queued messages, org policy, personal switches, digests | `tools/agent/models.py`, append and fork in `tools/agent/store.py` |
 | The one permission gate (nine layers) and the caller | `tools/agent/permissions.py`, `tools/agent/caller.py`; web/CLI adapters in `tools/agent/surfaces/` |
-| Which functions exist (from every loaded tool) and the refusal of non-read ones | `tools/agent/registry.py` |
+| Which functions exist (from every loaded tool) and the refusal of `write`/`destructive` ones | `tools/agent/registry.py` |
+| The asker's yes before an `external` function runs (approval cards, replies, expiry; `ask` mode) | `tools/agent/approvals.py`, `permissions.mode_for`, `service.approve`; the web card `web/app/src/components/portal/mylo/approval-dock.tsx`; Discord buttons `mylo/bot/cogs/chat.py` (`approval_view`, `review_view`) |
 | The turn, its guards, one model call and the local-model repairs | `tools/agent/loop.py`, `tools/agent/llmcall.py`, `tools/agent/dispatch.py` |
 | The system prompt, rebuild of the log into messages, compaction, the citation check | `tools/agent/prompt.py`, `tools/agent/rebuild.py`, `tools/agent/compaction.py`, `tools/agent/verify.py` |
 | `@` references and `#n` numbers | `tools/agent/refs.py`; the agent's own kinds in `tools/agent/functions/kinds.py` |
@@ -482,6 +483,8 @@ A task index across the three tools; each tool also has its own section below.
 | The API (`api/tools/fulltext/`: items, check, requests, documents, file download, help) | `tools/fulltext/views.py`, `tools/fulltext/urls.py`, help text `tools/fulltext/help.py` |
 | Who may have a licensed copy (`licensed_institutions`), the billing gate, the demo refusal | `tools/fulltext/access.py`; the demo door's `ALWAYS_REFUSED` in `web/backend/apps/demo/middleware.py` |
 | Daily request limits and staff overrides (`FulltextLimit`, Django admin) | `tools/fulltext/limits.py`, `tools/fulltext/admin.py` |
+| Asking for a paper, shared by the app's button and Mylo (who may ask, identifiers, starting and auditing a request) | `tools/fulltext/asking.py` |
+| What Mylo may do with full text (availability, read, search, fetch after a yes, request status, sources, stored papers) | `tools/fulltext/agent.py` |
 | Copying publisher keys from another project's `.env` without printing them | `ops/fulltext/import_keys.py` |
 
 ## Host runners & operations

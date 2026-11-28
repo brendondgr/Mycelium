@@ -4,8 +4,9 @@
     → no calls: runaway retry, citation and grounding checks, done
     → calls: run them, repeat
 
-Everything needed to resume lives in the log: a pause (``ask_user``) ends the
-turn ``waiting``; the answer is appended and a new turn picks up from there. A
+Everything needed to resume lives in the log: a pause (``ask_user``, or an
+``approval`` for a call that needs the asker's yes) ends the turn ``waiting``;
+the answer is appended and a new turn picks up from there. A
 turn left ``running`` by a crash is restarted by the resume sweep, which runs
 the calls that have no result yet and carries on.
 """
@@ -20,6 +21,7 @@ from apps.core.llm import is_context_length_error
 from django.db import close_old_connections
 
 from . import (
+    approvals,
     compaction,
     config,
     dispatch,
@@ -150,13 +152,15 @@ def _grounding_extra(caller, thread, events) -> list[str]:
     return extra
 
 
-def _visible_functions(caller: Caller, thread: AgentThread):
+def _visible_functions(caller: Caller, thread: AgentThread, mode: str = "read"):
     """(loaded, deferred, unavailable): what the model may call now, what it
-    could load, and plain reasons for what this person cannot use here."""
+    could load, and plain reasons for what this person cannot use here. A
+    function that needs the asker's yes is offered like any other; the gate
+    turns its call into an approval."""
     loaded_names = set((thread.settings or {}).get("loaded", []))
     loaded, deferred, unavailable = [], [], []
-    for fn, decision in permissions.catalog(caller, mode=thread.mode):
-        if not decision.allowed:
+    for fn, decision in permissions.catalog(caller, mode=mode):
+        if not permissions.offered(decision):
             if decision.layer in (2, 3, 4, 7) and decision.detail not in unavailable:
                 unavailable.append(decision.detail.rstrip("."))
             continue
@@ -187,7 +191,9 @@ def _cancel_pending(thread: AgentThread) -> None:
         )
 
 
-def _run_calls(caller, thread, calls: list[dict]) -> list[dict]:
+def _run_calls(
+    caller, thread, calls: list[dict], mode: str = "read", approved=frozenset()
+) -> list[dict]:
     def one(c):
         try:
             return dispatch.run(
@@ -197,7 +203,8 @@ def _run_calls(caller, thread, calls: list[dict]) -> list[dict]:
                 args=c.get("args"),
                 call_id=c["call_id"],
                 arg_error=c.get("error", ""),
-                mode=thread.mode,
+                mode=mode,
+                approved=c["call_id"] in approved,
             )
         finally:
             if parallel:
@@ -210,14 +217,32 @@ def _run_calls(caller, thread, calls: list[dict]) -> list[dict]:
     return [one(c) for c in calls]
 
 
-def _resolve_pending(caller, thread) -> bool:
-    """Run calls that have no result (after a crash). False when the thread
-    is waiting on ask_user."""
+def _resolve_pending(caller, thread, mode: str = "read") -> bool:
+    """Run calls that have no result: after a crash, or once the asker said
+    yes to one. False when the thread is waiting on ask_user or on an
+    approval nobody has answered."""
     pending = store.pending_calls(thread)
     if any(e.payload.get("name") == ASK_USER for e in pending):
         return False
+    events = store.events(thread)
+    if approvals.open_card(thread, events) is not None:
+        return False
+    approved = approvals.approved_calls(thread, events)
     todo = [dict(e.payload) for e in pending]
-    for result in _run_calls(caller, thread, todo):
+    for result in _run_calls(caller, thread, todo, mode, approved):
+        if result.get("status") == "confirm":
+            # Never run without its own yes: a call left over from a crash
+            # that turned out to need one is refused, not asked about late.
+            result = {
+                "call_id": result["call_id"],
+                "name": result.get("name"),
+                "status": "denied",
+                "error": {
+                    "code": "needs_approval",
+                    "detail": "This needs the person's yes, which was not given.",
+                    "fix": "Call it again to ask them.",
+                },
+            }
         store.append(thread, "tool_result", result)
     return True
 
@@ -314,7 +339,7 @@ def _run_one(thread_id, *, port=None, caller: Caller | None = None) -> str:
         return thread.state
     store.set_state(thread, AgentThread.State.RUNNING)
     try:
-        state = _turn(caller, thread, port)
+        state = _turn(caller, thread, port, permissions.mode_for(caller))
     except Exception as exc:
         logger.exception("agent turn failed for thread %s", thread.pk)
         store.append(
@@ -344,7 +369,7 @@ def _after_turn(caller, thread, port) -> None:
         logger.exception("agent after-turn work failed for %s", thread.pk)
 
 
-def _turn(caller: Caller, thread: AgentThread, port) -> str:
+def _turn(caller: Caller, thread: AgentThread, port, mode: str = "read") -> str:
     from . import recall
 
     #: Which model answered, on every assistant event (S3).
@@ -370,7 +395,7 @@ def _turn(caller: Caller, thread: AgentThread, port) -> str:
             _cancel_pending(thread)
             store.append(thread, "note", {"text": "Stopped."})
             return AgentThread.State.IDLE
-        if not _resolve_pending(caller, thread):
+        if not _resolve_pending(caller, thread, mode):
             return AgentThread.State.WAITING
         # What the last step's calls wrote (functions loaded, references
         # numbered) is read from the row, not from this turn's first copy: a
@@ -391,7 +416,7 @@ def _turn(caller: Caller, thread: AgentThread, port) -> str:
         if force_final:
             store.append(thread, "note", {"text": force_final, "to_model": True})
 
-        loaded, deferred, unavailable = _visible_functions(caller, thread)
+        loaded, deferred, unavailable = _visible_functions(caller, thread, mode)
         events = store.events(thread)
         msgs = rebuild.messages(thread, events, caller=caller)
         system = prompt.build(
@@ -770,7 +795,38 @@ def _turn(caller: Caller, thread: AgentThread, port) -> str:
                 )
             else:
                 runnable.append(c)
-        results += _run_calls(caller, thread, runnable)
+        results += _run_calls(caller, thread, runnable, mode)
+        # A call that needs the asker's yes has no result yet: the first one
+        # becomes the approval card, and the turn waits for it.
+        proposed = [r for r in results if r.get("status") == "confirm"]
+        results = [r for r in results if r.get("status") != "confirm"]
+        for extra in proposed[1:]:
+            results.append(
+                {
+                    "call_id": extra["call_id"],
+                    "name": extra.get("name"),
+                    "status": "error",
+                    "error": {
+                        "code": "one_approval",
+                        "detail": "Ask the person about one thing at a time.",
+                        "fix": "Ask about it again after this answer.",
+                    },
+                }
+            )
+        if proposed:
+            for c in asked:
+                results.append(
+                    {
+                        "call_id": c["call_id"],
+                        "name": ASK_USER,
+                        "status": "error",
+                        "error": {
+                            "code": "one_question",
+                            "detail": "Ask one thing at a time.",
+                        },
+                    }
+                )
+            asked = []
         for result in results:
             stream.publish_transient(
                 thread, "progress", name=result.get("name"), status=result.get("status")
@@ -802,6 +858,10 @@ def _turn(caller: Caller, thread: AgentThread, port) -> str:
             failed_steps += 1
         else:
             failed_steps = 0
+        if proposed:
+            card = approvals.card(caller, thread, proposed[0])
+            store.append(thread, "approval", card)
+            return AgentThread.State.WAITING
         if asked:
             c = asked[0]
             args = c.get("args") or {}

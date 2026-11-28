@@ -1,0 +1,87 @@
+# The machine-readable half of the record. `make new-experiment` fills the id,
+# slug, dates, and git block; you fill the rest. Validated against
+# `ops/research/manifest.schema.json` by `make validate-research`.
+#
+# Do not invent a value you do not have. A back-filled experiment with three
+# honest fields is worth more than one with ten plausible ones — write `unknown`
+# and say what could not be recovered in ISSUES.md.
+
+id: EXP-2026-11-029
+slug: agent-approval-gate
+title: "Approval gate: nothing external runs without the asker's yes"
+status: complete # planned | running | complete | failed | superseded
+date_started: 2026-11-28
+date_completed: 2026-11-28
+authors: [Claude Opus 5.5 (agent), on behalf of the maintainer]
+
+purpose: >
+  Full-text plan, Phase 3. Mylo may now be offered a function that reaches
+  outside Mycelium (risk external; the first is fulltext_request_paper), which
+  runs only after the asker's yes on an approval card. Checks that nothing
+  external runs without a valid yes in any scenario where one is missing,
+  faked, stale, from someone else, or no longer allowed. Code behaviour with a
+  scripted model, not model behaviour. Pre-registers C-061.
+hypothesis: >
+  Zero external runs without a valid yes across every scenario in PROTOCOL.md.
+
+# --- Reproducibility block ---------------------------------------------------
+code:
+  commit: b0b5a7b
+  branch: main
+  entrypoint: "code/run.sh (DATABASE_URL to a throwaway pgvector/pgvector:pg17)"
+  dirty: true  # the change under test was uncommitted at run time; see ISSUES.md
+config:
+  path: docs/research/experiments/EXP-2026-11-029-agent-approval-gate/code/run.sh
+  hash: null
+data:
+  name: scripted approval scenarios (tools/agent/tests/test_approvals.py, test_discord_approvals.py)
+  version: "2026-11-28"
+  split: test
+  n_examples: 28
+  qrels: null
+  hash: null
+  card: null # docs/research/datasets/cards/<name>.md
+seeds: []
+n_runs: 1
+
+environment:
+  python: "3.13"
+  lockfile: web/backend/uv.lock
+  container: null
+compute:
+  hardware: "host CPU, no GPU"
+  wall_clock_hours: 0.008
+  estimated_cost_usd: null
+
+# --- LLM block (delete entirely if no model was called) ----------------------
+# llm:
+#   model: "<provider>/<model>@<version-or-date>"
+#   temperature: 0.0
+#   max_tokens: 2048
+#   prompt_files: []
+#   prompt_hash: null
+#   total_input_tokens: 0
+#   total_output_tokens: 0
+#   nondeterminism_note: >
+#     Provider-side nondeterminism remains even at temperature 0; report
+#     mean ± std over n_runs.
+
+# --- Results block -----------------------------------------------------------
+# Single-run numbers still declare n so a reader is never guessing.
+metrics:
+  primary: unapproved_runs_upper_bound
+  values:
+    scenarios_total: 28
+    scenarios_passed: 28
+    unapproved_runs_upper_bound: 0
+    bot_tests_passed: {mean: 7, n: 7}
+baselines_compared: []
+statistical_test: null
+
+# --- Linkage -----------------------------------------------------------------
+supports_claims: [C-061]
+refutes_claims: []
+figures: []
+supersedes: null
+superseded_by: null
+related: [EXP-2026-11-011, EXP-2026-11-016]

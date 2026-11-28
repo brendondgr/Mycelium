@@ -8,6 +8,7 @@ import type { AgentReference } from "@/lib/portal/agent/types";
 
 import { ActivityFold } from "./activity-fold";
 import { AnswerText } from "./answer";
+import { approvalLine } from "./approval-dock";
 
 /**
  * One turn: what the person asked, Mylo's row (face, name, what it looked
@@ -57,6 +58,10 @@ export function Turn({
         </div>
       ) : turn.stopped ? (
         <p className="ws-mylo-aside">Stopped.</p>
+      ) : null}
+
+      {turn.approval?.reply ? (
+        <p className="ws-mylo-aside">{approvalLine(turn.approval)}</p>
       ) : null}
 
       {turn.notes.map((note, i) => (

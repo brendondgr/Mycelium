@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 
-from tools._framework.agentspec import FunctionError, Result
+from tools._framework.agentspec import FunctionError, Proposal, Result
 from tools._framework.host import resolve_ref
 
 from . import permissions, refs
@@ -92,8 +92,14 @@ def run(
     call_id: str,
     arg_error: str = "",
     mode: str = "read",
+    approved: bool = False,
 ) -> dict:
-    """Return the ``tool_result`` payload for one call."""
+    """Return the ``tool_result`` payload for one call.
+
+    A call that needs the asker's yes comes back with ``status: "confirm"``
+    and a ``proposal`` instead (nothing has run); the loop turns it into an
+    ``approval`` event. ``approved`` runs it after that yes, deciding every
+    layer again."""
     base = {"call_id": call_id, "name": name}
     fn = registry().get(name)
     if fn is None:
@@ -116,7 +122,9 @@ def run(
                 "fix": "Send the arguments as a JSON object. " + accepts(fn),
             },
         }
-    decision = permissions.decide(caller, fn, args, mode=mode)
+    decision = permissions.decide(caller, fn, args, mode=mode, approved=approved)
+    if decision.verdict == "confirm":
+        return _propose(caller, thread, fn, args, base, decision)
     if decision.verdict != "allow":
         return {
             **base,
@@ -175,6 +183,11 @@ def run(
                 "fix": "Try another way, or tell the person it did not work.",
             },
         }
+    return _finish(caller, thread, fn, args, base, decision, result)
+
+
+def _finish(caller, thread, fn, args, base: dict, decision, result) -> dict:
+    """The ``ok`` result: number every object surfaced, audit if asked."""
     if not isinstance(result, Result):
         result = Result(content=str(result))
     numbers = []
@@ -185,7 +198,7 @@ def run(
         content = content.replace(f"{{ref:{info.ref}}}", f"#{n}")
     if fn.audit:
         _audit(caller, fn, args)
-    source = ",".join(f"#{n}" for n in numbers[:5]) or name
+    source = ",".join(f"#{n}" for n in numbers[:5]) or fn.name
     return {
         **base,
         "status": "ok",
@@ -195,6 +208,55 @@ def run(
         "source": source,
         "decision": decision.as_dict(),
         "chars": len(content),
+    }
+
+
+def _propose(caller, thread, fn, args, base: dict, decision) -> dict:
+    """What the asker is asked to approve, or why there is nothing to ask:
+    malformed arguments, a ``prepare`` refusal (it could not be done), or a
+    ``prepare`` result (nothing needs doing)."""
+    shape = _shape_error(fn, args)
+    if shape:
+        return {
+            **base,
+            "status": "error",
+            "decision": decision.as_dict(),
+            "error": {"code": "bad_arguments", "detail": shape, "fix": accepts(fn)},
+        }
+    canonical = _canonical_args(caller, fn, args)
+    proposal = Proposal(summary=fn.summary)
+    if fn.prepare:
+        try:
+            got = resolve_ref(fn.prepare)(caller, **canonical)
+        except FunctionError as exc:
+            return {
+                **base,
+                "status": "error",
+                "decision": decision.as_dict(),
+                "error": exc.as_dict(),
+            }
+        except Exception:
+            logger.exception("agent function %s failed to prepare", fn.name)
+            return {
+                **base,
+                "status": "error",
+                "decision": decision.as_dict(),
+                "error": {
+                    "code": "failed",
+                    "detail": f"{fn.name} failed inside Mycelium.",
+                    "fix": "Tell the person it did not work.",
+                },
+            }
+        if isinstance(got, Result):
+            return _finish(caller, thread, fn, args, base, decision, got)
+        if isinstance(got, Proposal):
+            proposal = got
+    return {
+        **base,
+        "status": "confirm",
+        "decision": decision.as_dict(),
+        "args": args,
+        "proposal": {"summary": proposal.summary, "detail": proposal.detail},
     }
 
 

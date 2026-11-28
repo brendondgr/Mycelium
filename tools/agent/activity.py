@@ -22,7 +22,8 @@ derived from a stored event, so ``Last-Event-ID`` keeps working):
   ``model`` (an intermediate step with no text is dropped);
 * ``user`` loses inlined file text; ``note`` meant for the model is dropped;
 * ``usage``, ``recall``, ``verdict``, ``compact`` and transient ``progress``
-  are dropped; everything else passes through.
+  are dropped; an ``approval`` loses its ``args`` (the card shows its own
+  summary line); everything else passes through.
 """
 
 from __future__ import annotations
@@ -185,6 +186,12 @@ class Projector:
             }
         if kind == "note" and payload.get("to_model"):
             return None
+        if kind == "approval":
+            # The card's own words; never the call's arguments.
+            return {
+                **message,
+                "payload": {k: v for k, v in payload.items() if k != "args"},
+            }
         return message
 
 

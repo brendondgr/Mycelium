@@ -5,8 +5,10 @@ Each loaded tool that declares ``agent = "<module>"`` exports ``FUNCTIONS`` and
 the same way). A disabled tool's module is never imported, so its functions
 never reach the catalog.
 
-Only ``read`` functions load in this release: anything else is refused here,
+Only ``read`` and ``external`` functions load: anything else is refused here,
 at registration, and reported (``refused``), so no later check can be skipped.
+An ``external`` function never runs without the asker's yes (the gate's layer
+8 answers ``confirm`` and the loop asks; ``permissions.mode_for``).
 """
 
 from __future__ import annotations
@@ -31,8 +33,9 @@ from tools._framework.agentspec import (
 
 logger = logging.getLogger(__name__)
 
-#: The risks this release may load.
-LOADABLE_RISKS = ("read",)
+#: The risks this release may load. ``write`` and ``destructive`` stay out
+#: until a function needs them and the approval flow has carried ``external``.
+LOADABLE_RISKS = ("read", "external")
 #: Schema properties that name an object and so must carry ``x-ref``.
 _ID_LIKE = re.compile(r"(^|_)(id|ids|ref|refs|slug|username)$")
 
@@ -77,6 +80,10 @@ def declaration_problems(fn: AgentFunction) -> list[str]:
         out.append(f"surfaces {fn.surfaces!r} must be among {SURFACES}")
     if ":" not in (fn.handler or ""):
         out.append("handler must be 'module:function'")
+    if fn.prepare and ":" not in fn.prepare:
+        out.append("prepare must be 'module:function'")
+    if fn.risk != "read" and fn.guest is not None:
+        out.append("a function that needs a yes is never offered to guests")
     if fn.guest is not None and fn.guest not in GUEST_LEVELS[1:]:
         out.append(f"guest {fn.guest!r} must be None or one of {GUEST_LEVELS[1:]}")
     params = fn.parameters or {}

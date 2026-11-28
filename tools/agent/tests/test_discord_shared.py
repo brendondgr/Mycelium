@@ -212,6 +212,7 @@ PUBLIC_CATALOG = {
     "fulltext_availability",
     "fulltext_read_paper",
     "fulltext_search_paper",
+    "fulltext_sources",
     "load_functions",
     "read_skill",
 }

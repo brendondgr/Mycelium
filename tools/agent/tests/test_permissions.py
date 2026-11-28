@@ -57,7 +57,10 @@ def test_every_loaded_function_is_fully_declared():
     assert reg.refused == {}
     for f in reg.functions.values():
         assert registry.declaration_problems(f) == [], f.name
-        assert f.risk == "read"
+        assert f.risk in registry.LOADABLE_RISKS
+        if f.risk != "read":
+            # Asks the person first, and settles what needs no yes before.
+            assert f.prepare and f.guest is None, f.name
 
 
 def test_incomplete_or_non_read_functions_refuse_to_load(monkeypatch):

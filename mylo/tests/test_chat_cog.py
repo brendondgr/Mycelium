@@ -444,3 +444,166 @@ class RouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# -- approvals: Fetch / Not now ----------------------------------------------
+
+CARD = {
+    "call_id": "c1",
+    "name": "fulltext_request_paper",
+    "summary": "Get the full text of “Cell segmentation”",
+    "detail": "Uses 1 of your 25 paper requests today (25 left).",
+}
+
+
+def _ids(view) -> list[str]:
+    return [item.custom_id for item in view.children]
+
+
+class ApprovalBridge(FakeBridge):
+    def __init__(self, *, refusal="", **kw):
+        super().__init__(**kw)
+        self.approval_refusal = refusal
+        self.approved: list[tuple] = []
+        self.reviewed: list[tuple] = []
+
+    async def approval_card(self, turn_id, discord_user_id):
+        self.reviewed.append((turn_id, discord_user_id))
+        if self.approval_refusal:
+            return {"refusal": self.approval_refusal}
+        return {"card": dict(CARD)}
+
+    async def approve(self, turn_id, discord_user_id, yes):
+        self.approved.append((turn_id, discord_user_id, yes))
+        if self.approval_refusal:
+            return {"refusal": self.approval_refusal}
+        return {"handle": handle(status_message_id="777")}
+
+
+class Interaction:
+    """A button press: records deferrals, ephemeral follow-ups and edits."""
+
+    def __init__(self, custom_id, *, user_id=111, channel=None, message=None):
+        self.type = discord.InteractionType.component
+        self.data = {"custom_id": custom_id}
+        self.user = SimpleNamespace(id=user_id, display_name="Ana", name="ana")
+        self.channel = channel
+        self.channel_id = getattr(channel, "id", 0)
+        self.message = message
+        self.deferred: list[dict] = []
+        self.followups: list[tuple] = []
+        self.original_edits: list[dict] = []
+        self.response = SimpleNamespace(defer=self._defer)
+        self.followup = SimpleNamespace(send=self._send)
+
+    async def _defer(self, **kw):
+        self.deferred.append(kw)
+
+    async def _send(self, content, **kw):
+        self.followups.append((content, kw))
+
+    async def edit_original_response(self, **kw):
+        self.original_edits.append(kw)
+
+
+class GuildChannel(Channel):
+    def __init__(self, channel_id=500):
+        super().__init__(channel_id)
+        self.guild = SimpleNamespace(id=900)
+        self.fetched: list[int] = []
+
+    async def fetch_message(self, message_id):
+        self.fetched.append(message_id)
+        msg = Sent("Waiting…", {})
+        msg.id = message_id
+        return msg
+
+
+class ApprovalTests(unittest.TestCase):
+    def _asked(self, channel, question):
+        bridge = ApprovalBridge(result={"state": "approval", "approval": dict(CARD)})
+        cog = _cog(bridge)
+        ids = {
+            "guild_id": "900" if question.guild else "",
+            "channel_id": str(channel.id),
+            "thread_id": "",
+            "parent_id": "",
+        }
+        with mock.patch.object(cog_module.chat, "place_ids", lambda m: ids):
+            _run(cog.ask(question, "what were their methods?"))
+        return bridge, question.replies[0]
+
+    def test_in_a_shared_channel_the_card_is_never_posted(self) -> None:
+        channel = GuildChannel()
+        bridge, status = self._asked(channel, Question(channel))
+        last = status.edits[-1]
+        self.assertEqual(last["content"], render.APPROVAL_WAITING)
+        self.assertNotIn("Cell segmentation", last["content"])
+        self.assertEqual(_ids(last["view"]), [f"{cog_module.REVIEW_PREFIX}1"])
+        self.assertEqual(bridge.finished, [(1, "answered")])
+
+    def test_in_a_dm_the_card_has_fetch_and_not_now(self) -> None:
+        channel = Channel()
+        bridge, status = self._asked(channel, Question(channel, guild=False))
+        last = status.edits[-1]
+        self.assertIn("Get the full text of “Cell segmentation”?", last["content"])
+        self.assertIn("Uses 1 of your 25", last["content"])
+        self.assertEqual(
+            _ids(last["view"]),
+            [f"{cog_module.APPROVE_PREFIX}1:yes", f"{cog_module.APPROVE_PREFIX}1:no"],
+        )
+
+    def test_review_shows_the_card_to_the_asker_alone(self) -> None:
+        bridge = ApprovalBridge()
+        cog = _cog(bridge)
+        press = Interaction(f"{cog_module.REVIEW_PREFIX}1", channel=GuildChannel())
+        _run(cog.on_interaction(press))
+        self.assertEqual(press.deferred, [{"ephemeral": True}])
+        content, kw = press.followups[0]
+        self.assertTrue(kw["ephemeral"])
+        self.assertIn("Cell segmentation", content)
+        self.assertEqual(len(kw["view"].children), 2)
+        self.assertEqual(bridge.reviewed, [(1, "111")])
+
+    def test_review_by_someone_else_is_refused_privately(self) -> None:
+        bridge = ApprovalBridge(refusal="Only the person who asked can answer this.")
+        cog = _cog(bridge)
+        press = Interaction(
+            f"{cog_module.REVIEW_PREFIX}1", user_id=222, channel=GuildChannel()
+        )
+        _run(cog.on_interaction(press))
+        content, kw = press.followups[0]
+        self.assertEqual(content, "Only the person who asked can answer this.")
+        self.assertTrue(kw["ephemeral"])
+        self.assertNotIn("view", kw)
+
+    def test_fetch_answers_into_the_turns_own_status(self) -> None:
+        bridge = ApprovalBridge(activity=ACTIVITY)
+        cog = _cog(bridge)
+        channel = GuildChannel()
+        press = Interaction(f"{cog_module.APPROVE_PREFIX}1:yes", channel=channel)
+        _run(cog.on_interaction(press))
+        self.assertEqual(bridge.approved, [(1, "111", True)])
+        self.assertEqual(press.original_edits[0]["content"], render.APPROVED)
+        self.assertIsNone(press.original_edits[0]["view"])
+        self.assertEqual(channel.fetched, [777])  # the public status, edited
+        self.assertEqual(bridge.finished, [(1, "answered")])
+
+    def test_not_now_says_so(self) -> None:
+        bridge = ApprovalBridge()
+        cog = _cog(bridge)
+        press = Interaction(f"{cog_module.APPROVE_PREFIX}1:no", channel=GuildChannel())
+        _run(cog.on_interaction(press))
+        self.assertEqual(bridge.approved, [(1, "111", False)])
+        self.assertEqual(press.original_edits[0]["content"], render.DECLINED)
+
+    def test_a_refused_answer_changes_nothing_but_says_why(self) -> None:
+        bridge = ApprovalBridge(refusal="That has already been answered.")
+        cog = _cog(bridge)
+        press = Interaction(f"{cog_module.APPROVE_PREFIX}1:yes", channel=GuildChannel())
+        _run(cog.on_interaction(press))
+        self.assertEqual(press.original_edits, [])
+        content, kw = press.followups[0]
+        self.assertEqual(content, "That has already been answered.")
+        self.assertTrue(kw["ephemeral"])
+        self.assertEqual(bridge.finished, [])

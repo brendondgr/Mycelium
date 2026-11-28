@@ -1,8 +1,9 @@
 # Full-text downloads — plan
 
 **Status:** decisions D-1 to D-4 settled by the owner 2026-11-28. **Phases 1
-(the API) and 2 (the app) built 2026-11-28**; Phases 0 (operator) and 3–5
-open. See "Phase 1 as built" and "Phase 2 as built" below.
+(the API), 2 (the app) and 3 (Mylo asks before fetching) built 2026-11-28**;
+Phases 0 (operator), 4 and 5 open. See "Phase 1 as built", "Phase 2 as built"
+and "Phase 3 as built" below.
 **Correlation ID:** `20261128-fulltext-downloads`
 **Owner:** Brendon (product direction). This is a working document: delete it
 when the work ships and record the outcome in `docs/changelog.md`.
@@ -242,6 +243,51 @@ without an approval (including approvals from another person, expired ones,
 and the demo viewer), and a scripted Mylo turn as a lab member on the web and
 in the Discord test server. Register the gate test under
 `docs/research/experiments/` like the earlier gate runs.
+
+### Phase 3 as built (2026-11-28)
+
+- **Mode.** `permissions.mode_for(caller)` is `ask` when `[tools.agent]
+  max_risk = "external"` and someone with an account is asking (never the demo
+  viewer or a guest), else `read`. The default stays `read`: an instance opts
+  in with `ops/mycelium config set tools.agent.max_risk external`. An org
+  policy's `max_risk` is now `""` when never chosen (migration
+  `agent.0007_approvals` turns every stored `read` into `""`, since `read` was
+  the only value possible before); an org that sets `read` keeps Mylo reading.
+- **Spec.** `AgentFunction.prepare` (`tools._framework.agentspec`) and
+  `Proposal`: a function that needs a yes settles what needs none first.
+  `LOADABLE_RISKS = ("read", "external")`; an external function may not be
+  offered to guests (a declaration problem).
+- **Flow.** `dispatch` returns `status: "confirm"` with the proposal; the loop
+  writes an `approval` event (function, label, summary, detail, risk, asker,
+  `expires_at`) and ends `waiting`; `service.approve` checks the open card, the
+  asker, the expiry and the gate (with `approved=True`), then writes an
+  `approval_reply`; the next turn runs the call with `approved=True` (every
+  layer decided again). A no / expiry / new message writes a `declined` result.
+  A call left without its card by a crash is refused on resume
+  (`needs_approval`). One card per step. The activity view strips `args`.
+- **Functions** (`tools/fulltext/agent.py`): `fulltext_request_paper`
+  (external; prepare refuses unverified, unentitled, demo, no identifiers,
+  limit spent, and answers already-stored / already-running without asking;
+  the handler checks again, starts the request through `asking.start(...,
+  via="mylo")` — the same code as the app's button, so the same limit and
+  audit — and waits up to 45 s so Mylo can usually read the paper in the same
+  turn), `fulltext_request_status`, `fulltext_sources`, `fulltext_stored`
+  (papers someone in this person's lab asked for; never who).
+- **Surfaces.** Web: `POST /api/tools/agent/threads/<id>/approve/` `{call_id,
+  approve}`, and an approval card (Fetch / Not now) above the composer.
+  Discord: `surfaces/discord.approval_card` / `approve` (the asker by the
+  interaction's Discord id, the account resolved again); the bot shows Fetch /
+  Not now in a DM or a private answer, and in a shared channel only a
+  **Review** button that opens the card ephemerally to the asker. CLI:
+  `manage.py agent chat` asks "Go ahead? [y/N]".
+- **Skill.** `paper-question` checks availability first and offers the fetch
+  instead of answering from the abstract alone.
+- **Validation.** `tools/agent/tests/test_approvals.py`,
+  `test_discord_approvals.py`, `mylo/tests/test_chat_cog.py` (ApprovalTests),
+  `tools/fulltext/tests/test_agent.py`, the turn model tests; recorded as
+  `EXP-2026-11-029` (28/28 scenarios, 0 runs without a valid yes; C-061).
+  **Not done:** a live model run and a scripted turn in the Discord test
+  server (both need the running stack; Q-106).
 
 ### Phase 4 — bulk (optional, after use shows a need)
 

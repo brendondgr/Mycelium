@@ -6,6 +6,7 @@ import * as React from "react";
 import {
   AgentError,
   agentUrl,
+  answerApproval,
   answerQuestion,
   cancelTurn,
   createThread,
@@ -19,8 +20,8 @@ import type { AgentRefusal, AgentThread } from "./types";
 
 /**
  * One conversation, live: its turn model, the stream that keeps it current
- * while a turn runs, and the three things a person can do to it (send,
- * answer, stop).
+ * while a turn runs, and what a person can do to it (send, answer a
+ * question, answer an approval card, stop).
  *
  * `threadId` null is a conversation not yet stored: nothing is written until
  * the first message is sent (opening and closing the panel leaves nothing in
@@ -209,6 +210,31 @@ export function useThreadRuntime({
     [commit, follow],
   );
 
+  const approve = React.useCallback(
+    async (callId: string, yes: boolean) => {
+      const id = idRef.current;
+      if (!id || !callId) return;
+      setSendError(null);
+      setSending(true);
+      try {
+        await answerApproval(id, callId, yes);
+        commit({ ...viewRef.current, state: "running" });
+        follow(id);
+      } catch (error) {
+        setSendError({
+          text: "",
+          refusal:
+            error instanceof AgentError
+              ? error.refusal
+              : { code: "error", detail: "Mylo did not get that answer.", fix: "" },
+        });
+      } finally {
+        setSending(false);
+      }
+    },
+    [commit, follow],
+  );
+
   const cancel = React.useCallback(async () => {
     const id = idRef.current;
     if (!id) return;
@@ -231,6 +257,7 @@ export function useThreadRuntime({
     clearSendError: () => setSendError(null),
     send,
     answer,
+    approve,
     cancel,
   };
 }

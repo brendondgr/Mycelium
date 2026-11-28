@@ -370,8 +370,9 @@ unverified email) plus `status/`.
 | `catalog/?scope=&ref=` | GET | Every function with `allowed` and, if not, `layer`, `code`, `detail`, `fix` — the gate's own answer for this caller |
 | `threads/` | GET, POST | List the caller's threads, pinned first, then most recent (`?q=` searches title, purpose and their own words; `?archived=1`; `?anchor=<kind>:<key>` keeps the threads about that object); create one in `{scope: personal\|lab\|department\|project, ref, anchor}` (lab slug, department or project id). 404 for a scope the caller cannot see. `anchor` — `{kind, key}` or `"kind:key"`, any reference kind (`item`, `project`, `lab`, `department`, …) — makes the thread about that object for good: it is reference `#1`, and every turn resolves it again for the caller (left out of the turn if they can no longer see it). 404 `anchor_not_visible` if the creator cannot see it, 400 `bad_anchor` for an unknown kind |
 | `threads/<id>/` | GET, PATCH, DELETE | One thread (state, `anchor` or null, `pinned`, todos, `references`); rename, archive or pin (`{title, archived, pinned}`); delete it and its events |
-| `threads/<id>/messages/` | POST | `{text, mentions: ["paper:<id>", "project:<uuid>", "file:<uuid>", …], attachments: [file ids], steer}` or multipart with `files`. 202 `{status: started\|queued\|steered}`. A mention the caller cannot see is refused (404) before the turn; 429 past `daily_turns`; 409 while Mylo waits for an answer |
+| `threads/<id>/messages/` | POST | `{text, mentions: ["paper:<id>", "project:<uuid>", "file:<uuid>", …], attachments: [file ids], steer}` or multipart with `files`. 202 `{status: started\|queued\|steered}`. A mention the caller cannot see is refused (404) before the turn; 429 past `daily_turns`; 409 while Mylo waits for an answer to a question (a message sent while an approval card is open answers that card "not now" and is answered in the same turn) |
 | `threads/<id>/answer/` | POST | `{text}` answers Mylo's pending question and resumes; 409 when nothing is pending |
+| `threads/<id>/approve/` | POST | `{call_id, approve: true\|false}` answers Mylo's approval card (Fetch / Not now) and resumes; only the person who asked may answer (403 `not_asker`), within 24 hours (an expired card answers 202 `{status: "expired"}` and the turn goes on), and a yes is decided by the gate again (403 with its code, e.g. `risk_off`, `org_risk`). 400 `bad_approve` unless `approve` is a boolean; 409 `not_waiting` when that card is not open; 403 `demo_read_only` in the demo |
 | `threads/<id>/cancel/` | POST | Stops the running turn before its next step; queued messages are dropped |
 | `threads/<id>/fork/` | POST | `{seq}` → a new thread with events `1..seq` (a trailing unfinished step dropped) |
 | `threads/<id>/events/?after=&view=` | GET | Stored events after a seq as `{seq, type, ts, payload}`, and the thread's state. `view=activity` (default) or `raw` (staff only, else 403 `raw_view_staff_only`) — see the activity view below |
@@ -379,7 +380,7 @@ unverified email) plus `status/`.
 | `threads/<id>/export/?as=json\|md` | GET | The log as JSON, or a Markdown transcript with citations resolved; anything the caller can no longer see shows as unavailable |
 | `refs/search/?q=&kinds=&thread=` | GET | Candidates for the `@` picker, each already visible to the caller |
 | `preferences/` | GET, PATCH | `{chat_enabled, learning, discord_allowed, groups_off}`; `learning` is ambient's Mylo-chat consent (on unless turned off) |
-| `policy/<lab\|department>/<slug or id>/` | GET, PATCH | The org's narrowing policy `{groups_off, discord_channels_off, max_risk, members_inform_org, discord_guests, discord_guests_ceiling, discord_guests_in_force, set}`; members read it, owners and admins change it (audited); it can never widen the instance or switch the agent on or off. `discord_guests` (`full`\|`no_people`\|`public`\|`off`; `public` until the org chooses) is what someone without an account is told in the org's Discord server; `discord_guests_ceiling` (the host's `[tools.agent] discord_guest_level`, `off` unless `discord_access = "public"`) is read-only, and `discord_guests_in_force` is the lower of the two |
+| `policy/<lab\|department>/<slug or id>/` | GET, PATCH | The org's narrowing policy `{groups_off, discord_channels_off, max_risk, max_risk_ceiling, members_inform_org, discord_guests, discord_guests_ceiling, discord_guests_in_force, set}` (`max_risk` `""` = not chosen, the instance decides; `read` keeps Mylo from fetching anything for the org; `max_risk_ceiling` is the instance's, read-only); members read it, owners and admins change it (audited); it can never widen the instance or switch the agent on or off. `discord_guests` (`full`\|`no_people`\|`public`\|`off`; `public` until the org chooses) is what someone without an account is told in the org's Discord server; `discord_guests_ceiling` (the host's `[tools.agent] discord_guest_level`, `off` unless `discord_access = "public"`) is read-only, and `discord_guests_in_force` is the lower of the two |
 
 **The activity view** (`tools/agent/activity.py`) is what a person may see of
 a turn; Mylo's thinking never reaches a surface (S-9). Each message keeps the
@@ -396,6 +397,10 @@ stream envelope (`id`, `type`, `thread`, `ts`, `payload`):
 - `assistant` keeps `text`, `final`, `partial`, `removed`, `model`; a step
   with no text is dropped. `user` loses inlined file text. `note`s meant for
   the model are dropped.
+- `approval` (a call waiting for the asker's yes) keeps `call_id`, `name`,
+  `label`, `summary`, `detail`, `risk`, `asker`, `expires_at` — never the
+  call's arguments; `approval_reply` (`{call_id, approved, reason:
+  approved|declined|expired|superseded}`) passes through.
 - `usage`, `recall`, `verdict`, `compact` and transient `progress` are
   dropped; `user`, `answer`, `question`, `todos`, `error`, `state`, `note`,
   text deltas, `meter` and heartbeats pass through.

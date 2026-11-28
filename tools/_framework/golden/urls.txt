@@ -710,6 +710,8 @@ api/tools/agent/threads/<uuid:thread_id>/messages/	agent-messages	MessagesView
 api/tools/agent/threads/<uuid:thread_id>/messages	-	MessagesView
 api/tools/agent/threads/<uuid:thread_id>/answer/	agent-answer	AnswerView
 api/tools/agent/threads/<uuid:thread_id>/answer	-	AnswerView
+api/tools/agent/threads/<uuid:thread_id>/approve/	agent-approve	ApproveView
+api/tools/agent/threads/<uuid:thread_id>/approve	-	ApproveView
 api/tools/agent/threads/<uuid:thread_id>/cancel/	agent-cancel	CancelView
 api/tools/agent/threads/<uuid:thread_id>/cancel	-	CancelView
 api/tools/agent/threads/<uuid:thread_id>/fork/	agent-fork	ForkView

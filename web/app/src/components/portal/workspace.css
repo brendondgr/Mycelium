@@ -3775,6 +3775,12 @@ html[data-motion="none"] *::after {
   margin-top: 8px;
 }
 
+.ws-mylo-dock-detail {
+  margin: 4px 0 0 28px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
 .ws-mylo-dock-hint {
   margin: 6px 0 0;
   color: var(--text-muted);

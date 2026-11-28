@@ -100,8 +100,10 @@ class AgentTool(Tool):
             "max_risk",
             "choice",
             "read",
-            "The most a function may do. Only read exists in this release.",
-            choices=("read",),
+            "The most a function may do: read (Mylo only reads) or external "
+            "(Mylo may also reach outside Mycelium, e.g. fetch a paper's full "
+            "text, each time only after the person who asked says yes).",
+            choices=("read", "external"),
         ),
         _s("redis_db", "int", 8, "Redis database for live streams (fulltext uses 7)."),
         _s(

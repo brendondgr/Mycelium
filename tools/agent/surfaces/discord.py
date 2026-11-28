@@ -25,8 +25,8 @@ from urllib.parse import quote
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .. import config, refs, service, store, stream
-from ..caller import Audience, Caller, Guest, Scope, clean_name
+from .. import approvals, config, refs, service, store, stream
+from ..caller import Audience, Caller, Guest, Scope, clean_name, for_turn
 from ..models import (
     AgentDiscordTurn,
     AgentEvent,
@@ -52,6 +52,8 @@ CONNECT_DM = (
     "`/activate` with a code from there."
 )
 REPLY_HINT = "I can only read replies that ping me."
+ONLY_ASKER = "Only the person who asked can answer this."
+ANSWERED_ALREADY = "That has already been answered."
 
 
 @dataclass(frozen=True)
@@ -370,7 +372,7 @@ def ask(
         ).exists()
         thread.refresh_from_db()
         if (
-            thread.state == AgentThread.State.WAITING
+            service.waiting_on(thread) == "question"
             and not thread.shared
             and caller.user is not None
         ):
@@ -461,7 +463,7 @@ def _ended(message: dict) -> bool:
     payload = message.get("payload") or {}
     if kind == "assistant" and payload.get("final"):
         return True
-    return kind in ("error", "question") or (
+    return kind in ("error", "question", "approval") or (
         kind == "state" and payload.get("state") in ("idle", "error", "waiting")
     )
 
@@ -595,8 +597,9 @@ def sources(thread, text: str, *, guest: bool) -> list[dict]:
 
 def result(handle: Handle) -> dict:
     """Where the turn stands: ``{state, text, sources, model, question,
-    error, elapsed}``; ``state`` is ``answered``, ``failed``, ``cancelled``,
-    ``waiting`` or ``running``."""
+    approval, error, elapsed}``; ``state`` is ``answered``, ``failed``,
+    ``cancelled``, ``waiting`` (an ``ask_user`` question), ``approval`` (a
+    card only the asker may answer; no arguments) or ``running``."""
     turn = AgentDiscordTurn.objects.select_related("link").get(pk=handle.turn_id)
     thread = AgentThread.objects.get(pk=handle.thread_id)
     elapsed = time.time() - handle.asked_at if handle.asked_at else 0.0
@@ -606,6 +609,7 @@ def result(handle: Handle) -> dict:
         "sources": [],
         "model": None,
         "question": None,
+        "approval": None,
         "error": "",
         "elapsed": elapsed,
     }
@@ -630,6 +634,13 @@ def result(handle: Handle) -> dict:
             )
         elif event.type == "question":
             out.update(state="waiting", question=dict(p))
+        elif event.type == "approval":
+            out.update(
+                state="approval",
+                approval={k: v for k, v in p.items() if k != "args"},
+            )
+        elif event.type == "approval_reply" and out["state"] == "approval":
+            out.update(state="running", approval=None)
         elif event.type == "error":
             out.update(state="failed", error=p.get("detail") or "")
     if out["state"] == "running" and stopped:
@@ -679,6 +690,72 @@ def _link_for_reply(*, guild_id: str, place_id: str, reply_to_id: str):
         .first()
     )
     return turn.link if turn is not None else None
+
+
+# --------------------------------------------------------------------------- #
+# approvals: the asker's Fetch / Not now
+# --------------------------------------------------------------------------- #
+
+
+def _asked_turn(turn_id, discord_user_id):
+    """``(turn, card)`` when this person asked this turn and its card is still
+    open, else a :class:`Refusal`. The Discord user id comes from the button's
+    interaction, never from text."""
+    turn = (
+        AgentDiscordTurn.objects.select_related("link", "link__thread")
+        .filter(pk=int(turn_id))
+        .first()
+    )
+    if turn is None:
+        return Refusal("not_waiting", ANSWERED_ALREADY)
+    if str(discord_user_id) != turn.discord_user_id or turn.guest:
+        return Refusal("not_asker", ONLY_ASKER)
+    card = approvals.open_card(turn.link.thread)
+    if card is None:
+        return Refusal("not_waiting", ANSWERED_ALREADY)
+    return turn, card
+
+
+def approval_card(turn_id, *, discord_user_id) -> dict | Refusal:
+    """The open card of this turn, for its asker only (what the ephemeral
+    message shows): its summary, detail and expiry; never the arguments."""
+    got = _asked_turn(turn_id, discord_user_id)
+    if isinstance(got, Refusal):
+        return got
+    _, card = got
+    return {k: v for k, v in card.payload.items() if k != "args"}
+
+
+def approve(turn_id, *, discord_user_id, yes: bool, start=None) -> Handle | Refusal:
+    """The asker's answer to the card. The account is resolved from the
+    Discord id again (a link removed since the question no longer answers),
+    then :func:`service.approve` decides as on the web. A yes or a no both
+    continue the same turn: the :class:`Handle` is followed to its answer."""
+    from apps.integrations.services import resolve
+
+    got = _asked_turn(turn_id, discord_user_id)
+    if isinstance(got, Refusal):
+        return got
+    turn, card = got
+    user = resolve.resolve_user(str(discord_user_id))
+    if user is None:
+        return Refusal("not_linked", CONNECT_DM)
+    thread = turn.link.thread
+    seq = _user_seq(turn)
+    event = AgentEvent.objects.filter(thread=thread, seq=seq).first() if seq else None
+    caller = replace(for_turn(thread, event), user=user, guest=None)
+    try:
+        service.approve(
+            caller, thread, str(card.payload.get("call_id")), bool(yes), start=start
+        )
+    except service.ServiceError as err:
+        return _service_refusal(err)
+    AgentDiscordTurn.objects.filter(pk=turn.pk).update(
+        state=AgentDiscordTurn.State.PENDING, finished_at=None
+    )
+    turn.refresh_from_db()
+    # The answer follows a click, not a long wait: no slow-answer ping.
+    return replace(_handle(turn), asked_at=time.time())
 
 
 # --------------------------------------------------------------------------- #
@@ -1012,6 +1089,8 @@ __all__ = [
     "REPLY_HINT",
     "Handle",
     "Refusal",
+    "approval_card",
+    "approve",
     "ask",
     "bus_ok",
     "close_links",

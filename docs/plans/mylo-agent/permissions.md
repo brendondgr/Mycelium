@@ -155,11 +155,15 @@ people are refused.
 The effective policy is the intersection. An org can narrow what the instance
 allows but never widen it, and a person can narrow what their org allows.
 
-## Modes and confirmation (designed now, used later)
+## Modes and confirmation
 
-Every thread has a `mode`. In this pass there is one mode, `read`, and the
-registry refuses to load any function whose risk is not `read`. The pieces for
-the later modes are reserved now so nothing has to be reshaped:
+A turn runs in a mode. `read` and `ask` exist (`permissions.mode_for`): `ask`
+when the instance's `max_risk` allows `external` and someone with an account
+is asking, never for the public demo's viewer or a guest. The registry loads
+`read` and `external` functions; `write` and `destructive` stay refused until
+a function needs them. Built 2026-11-28 for `fulltext_request_paper`
+(`docs/plans/20261128-fulltext-downloads.md`, "Phase 3 as built"); the
+`trusted` mode and `remember` grants are still only designed:
 
 | Mode | read | write | external | destructive |
 |---|---|---|---|---|
@@ -180,8 +184,13 @@ turn `waiting`, following GAIFA's §9.3:
   Approval is re-checked through `decide` with the edited arguments.
 - **Expiry.** Approvals expire after 24 hours.
 
+As built: the card shows the function's own summary line (from its `prepare`
+step) rather than editable arguments, since the first function has nothing to
+edit; a new message instead of an answer closes the card as "not now".
+
 A `remember` scope ("for this thread", "always for this group") is a grant row
-the gate reads in layer 8. Destructive functions never accept "always".
+the gate reads in layer 8. Destructive functions never accept "always". Not
+built.
 
 ## Budgets and rate limits
 

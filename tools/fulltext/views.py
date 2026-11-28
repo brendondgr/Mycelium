@@ -18,13 +18,13 @@ from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import access, limits, read, service
+from . import access, asking, limits, read, service
 from . import help as helpdoc
 from .models import FulltextRequest
 
 #: Most papers one ``check/`` or ``requests/`` call may name.
 BATCH_MAX = 20
-ACTIVE = (FulltextRequest.Status.QUEUED, FulltextRequest.Status.RUNNING)
+ACTIVE = asking.ACTIVE
 
 
 class Refused(APIException):
@@ -115,15 +115,7 @@ def _request_json(row: FulltextRequest) -> dict:
     }
 
 
-def _ids_of(item) -> dict:
-    """What a request asks for: the item's identifiers, plus its title so a
-    wrong identifier stops as ``identifier_mismatch`` instead of fetching
-    another paper."""
-    md = item.metadata or {}
-    ids = {k: md.get(k) for k in ("doi", "pmid", "pmcid", "arxiv") if md.get(k)}
-    if ids and md.get("title"):
-        ids["title"] = md["title"]
-    return ids
+_ids_of = asking.ids_of
 
 
 def _own_request(request, request_id) -> FulltextRequest:
@@ -172,19 +164,7 @@ def _audit(user, action: str, doc: read.Document, **meta) -> None:
 
 
 def _start(request, item) -> FulltextRequest:
-    from apps.accounts.services import record_audit_event
-
-    [row] = service.request(
-        [_ids_of(item)], requester=request.user, content_item=item, background=True
-    )
-    record_audit_event(
-        actor=request.user,
-        action="fulltext.request",
-        target_type="content_item",
-        target_id=str(item.pk),
-        metadata={"request": str(row.pk)},
-    )
-    return row
+    return asking.start(request.user, item, via="app")
 
 
 # --------------------------------------------------------------------------- #

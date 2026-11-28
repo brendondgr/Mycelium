@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from tools._framework.agentspec import width_rank
 
-from . import config, permissions, refs, store, stream
+from . import approvals, config, permissions, refs, store, stream
 from .caller import Audience, Caller, Scope, for_thread
 from .models import (
     AgentEvent,
@@ -358,12 +358,27 @@ def send(
         _check_budget(caller.user)
     thread.refresh_from_db()
     if thread.state == AgentThread.State.WAITING:
-        raise ServiceError(
-            "waiting",
-            "Mylo asked you a question; answer it first.",
-            "POST to the thread's answer route.",
-            status=409,
-        )
+        card = approvals.open_card(thread)
+        if card is None:
+            raise ServiceError(
+                "waiting",
+                "Mylo asked you a question; answer it first.",
+                "POST to the thread's answer route.",
+                status=409,
+            )
+        if not _may_answer(caller, card):
+            raise ServiceError(
+                "waiting",
+                "Mylo is waiting for someone else's yes; ask again in a moment.",
+                status=409,
+            )
+        # A new message instead of Fetch / Not now: nothing runs, and the
+        # message is answered in the same turn as the "no".
+        with transaction.atomic():
+            approvals.answer(
+                thread, card, approved=False, by=caller.user, reason="superseded"
+            )
+            store.set_state(thread, AgentThread.State.IDLE)
     cards = resolve_mentions(caller, thread, mentions)
     inline: list = []
     if attachments:
@@ -435,6 +450,91 @@ def answer(caller: Caller, thread: AgentThread, text: str, *, start=None) -> dic
         store.set_state(thread, AgentThread.State.IDLE)
     (start or start_turn)(thread)
     return {"status": "started"}
+
+
+def waiting_on(thread: AgentThread) -> str | None:
+    """``"question"`` (ask_user), ``"approval"``, or ``None``."""
+    if thread.state != AgentThread.State.WAITING:
+        return None
+    return "approval" if approvals.open_card(thread) is not None else "question"
+
+
+def _may_answer(caller: Caller, card) -> bool:
+    """Only the person whose question led to the card may answer it."""
+    asker = (card.payload or {}).get("asker")
+    return caller.user is not None and asker is not None and caller.user.pk == asker
+
+
+def approve(
+    caller: Caller, thread: AgentThread, call_id: str, yes: bool, *, start=None
+) -> dict:
+    """The asker's answer to an approval card: ``yes`` runs the call (in the
+    next turn, deciding every layer again), ``no`` tells Mylo nothing ran.
+
+    Refused, and nothing changes, when the card is not open, the answer comes
+    from anyone but the asker, or (for a yes) the gate would no longer let
+    the call through for this person now: their role, their plan, the org's
+    policy, the public demo. An expired card is closed as expired and the
+    turn goes on, so Mylo says so."""
+    from apps.demo.world import is_demo_user
+
+    _gate(caller)
+    if caller.user is not None and is_demo_user(caller.user):
+        raise ServiceError(
+            "demo_read_only", "The demo never fetches anything.", status=403
+        )
+    thread.refresh_from_db()
+    card = approvals.open_card(thread)
+    if (
+        thread.state != AgentThread.State.WAITING
+        or card is None
+        or str(card.payload.get("call_id")) != str(call_id)
+    ):
+        raise ServiceError(
+            "not_waiting", "Mylo isn't waiting for that answer.", status=409
+        )
+    if not _may_answer(caller, card):
+        raise ServiceError(
+            "not_asker",
+            "Only the person who asked can answer this.",
+            status=403,
+        )
+    if approvals.expired(card):
+        with transaction.atomic():
+            approvals.answer(
+                thread, card, approved=False, by=caller.user, reason="expired"
+            )
+            store.set_state(thread, AgentThread.State.IDLE)
+        (start or start_turn)(thread)
+        return {"status": "expired"}
+    if yes:
+        from .registry import registry
+
+        fn = registry().get(card.payload.get("name", ""))
+        decision = (
+            permissions.decide(
+                caller,
+                fn,
+                card.payload.get("args") or {},
+                mode=permissions.mode_for(caller),
+                approved=True,
+            )
+            if fn is not None
+            else None
+        )
+        if decision is None or not decision.allowed:
+            raise ServiceError(
+                getattr(decision, "code", "") or "not_allowed",
+                getattr(decision, "detail", "")
+                or "Mylo can't do that for you any more.",
+                getattr(decision, "fix", ""),
+                status=403,
+            )
+    with transaction.atomic():
+        approvals.answer(thread, card, approved=bool(yes), by=caller.user)
+        store.set_state(thread, AgentThread.State.IDLE)
+    (start or start_turn)(thread)
+    return {"status": "started", "approved": bool(yes)}
 
 
 def cancel(caller: Caller, thread: AgentThread) -> dict:
@@ -702,9 +802,11 @@ def set_org_policy(user, kind: str, org, **changes) -> AgentOrgPolicy:
             {str(c) for c in changes["discord_channels_off"] or []}
         )
     if "max_risk" in changes:
-        risk = str(changes["max_risk"])
+        risk = str(changes["max_risk"] or "")
         order = ("read", "write", "external", "destructive")
-        if risk not in order or order.index(risk) > order.index(config.get("max_risk")):
+        if risk and (
+            risk not in order or order.index(risk) > order.index(config.get("max_risk"))
+        ):
             raise ServiceError(
                 "too_wide", "An organization can't allow more than the instance does."
             )

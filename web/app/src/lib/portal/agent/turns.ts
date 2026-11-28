@@ -3,7 +3,9 @@
  *
  * A turn starts at the person's message. It holds the steps Mylo took (one
  * per call, each with the server's label and a tick or a cross), the answer,
- * a question Mylo asked, and any error. There is no field for reasoning: the
+ * a question Mylo asked, a card it is waiting on (an approval: something
+ * that reaches outside Mycelium, like fetching a paper, runs only on the
+ * person's yes), and any error. There is no field for reasoning: the
  * activity view sends a bare `{state: "thinking"}` marker, which only sets
  * `thinking` while Mylo has not yet started its next step.
  *
@@ -38,6 +40,19 @@ export type TurnQuestion = {
   answer: string | null;
 };
 
+/** How an approval card ended: the person's yes or no, a day passing, or a new message instead. */
+export type ApprovalReply = "approved" | "declined" | "expired" | "superseded";
+
+export type TurnApproval = {
+  callId: string;
+  /** One line: "Get the full text of “Title”". */
+  summary: string;
+  /** What it costs or where it comes from. */
+  detail: string;
+  expiresAt: string | null;
+  reply: ApprovalReply | null;
+};
+
 export type TurnError = { code: string; detail: string; fix: string };
 
 export type Turn = {
@@ -57,6 +72,7 @@ export type Turn = {
   /** Text streaming in before the stored answer lands. */
   draft: string;
   question: TurnQuestion | null;
+  approval: TurnApproval | null;
   errors: TurnError[];
   notes: string[];
   stopped: boolean;
@@ -84,6 +100,7 @@ function newTurn(key: number, ts: string | null): Turn {
     answer: null,
     draft: "",
     question: null,
+    approval: null,
     errors: [],
     notes: [],
     stopped: false,
@@ -151,6 +168,11 @@ export function apply(view: ThreadView, message: StreamMessage): ThreadView {
       const name = str(payload.name);
       turn.thinking = false;
       if (name === ASK_USER || !callId) return next;
+      // The call behind a card is the card until the person says yes: no
+      // spinner while it waits, and no cross for a "not now".
+      if (turn.approval && turn.approval.callId === callId && turn.approval.reply !== "approved") {
+        return next;
+      }
       const step: Step = {
         callId,
         name,
@@ -203,6 +225,33 @@ export function apply(view: ThreadView, message: StreamMessage): ThreadView {
         options: Array.isArray(payload.options) ? payload.options.map(String) : [],
         answer: null,
       };
+      return next;
+    }
+    case "approval": {
+      const turn = current();
+      const callId = str(payload.call_id);
+      turn.thinking = false;
+      turn.steps = turn.steps.filter((s) => s.callId !== callId);
+      turn.approval = {
+        callId,
+        summary: str(payload.summary) || "Mylo would like to go ahead",
+        detail: str(payload.detail),
+        expiresAt: str(payload.expires_at) || null,
+        reply: null,
+      };
+      return next;
+    }
+    case "approval_reply": {
+      const turn = current();
+      if (turn.approval && turn.approval.callId === str(payload.call_id)) {
+        const reason = str(payload.reason);
+        const reply: ApprovalReply = payload.approved
+          ? "approved"
+          : reason === "expired" || reason === "superseded"
+            ? reason
+            : "declined";
+        turn.approval = { ...turn.approval, reply };
+      }
       return next;
     }
     case "answer": {
@@ -274,6 +323,9 @@ export function turnStatus(turn: Turn, isLast: boolean, threadState: ThreadState
   if (turn.errors.length) return "failed";
   if (turn.stopped) return "stopped";
   if (isLast && threadState === "waiting" && turn.question && !turn.question.answer) {
+    return "waiting";
+  }
+  if (isLast && threadState === "waiting" && turn.approval && !turn.approval.reply) {
     return "waiting";
   }
   if (isLast && threadState === "running") return "working";

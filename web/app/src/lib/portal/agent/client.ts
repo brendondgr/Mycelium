@@ -229,6 +229,19 @@ export function answerQuestion(id: string, text: string): Promise<SendResult> {
   );
 }
 
+/** The person's Fetch (true) or Not now (false) on Mylo's approval card. */
+export function answerApproval(
+  id: string,
+  callId: string,
+  approve: boolean,
+): Promise<{ status: string }> {
+  return request(
+    agentUrl("threads", id, "approve"),
+    { method: "POST", json: { call_id: callId, approve } },
+    "Mylo did not get that answer.",
+  );
+}
+
 export function cancelTurn(id: string): Promise<{ status: string }> {
   return request(
     agentUrl("threads", id, "cancel"),

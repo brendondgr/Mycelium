@@ -16,7 +16,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-#: What a function may do. Only ``read`` loads in this pass.
+#: What a function may do. ``read`` and ``external`` load; ``external`` (it
+#: reaches outside Mycelium, e.g. fetching a paper) runs only after the person
+#: who asked says yes (docs/plans/mylo-agent/permissions.md, "Modes and
+#: confirmation").
 RISKS = ("read", "write", "external", "destructive")
 #: Visibility widths, narrowest first. A function may run only when its
 #: ``output`` is at least as wide as the audience of the reply. ``public`` is a
@@ -93,6 +96,15 @@ class AgentFunction:
     #: its handler takes the lab or department from the place, never from
     #: the asker's own account.
     guest: str | None = None
+    #: For a function that needs the person's yes (risk above ``read``):
+    #: ``"package.module:function"`` taking ``(caller, **args)``, run before
+    #: the person is asked. It returns a :class:`Proposal` (what the approval
+    #: card says), or a :class:`Result` when nothing needs doing (the paper is
+    #: already stored), or raises :class:`FunctionError` when it cannot be done
+    #: at all (no identifiers, the daily limit is spent), so nobody is asked a
+    #: question whose "yes" would fail. Without it the card shows the
+    #: function's ``activity`` line.
+    prepare: str = ""
 
     def __post_init__(self) -> None:
         if not self.group:
@@ -203,6 +215,16 @@ class Result:
     data: Any = None
     refs: list[RefInfo] = field(default_factory=list)
     untrusted: bool = False
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """What the person is asked to approve. ``summary`` is one plain line
+    ("Get the full text of “Title”"); ``detail`` says what it costs or where
+    it comes from ("Uses 1 of your 25 paper requests today")."""
+
+    summary: str
+    detail: str = ""
 
 
 class FunctionError(Exception):

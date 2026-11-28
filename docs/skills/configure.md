@@ -187,6 +187,19 @@ agent = "claude"         # Mylo's chat; the nightly components stay on local
 - Never put a key in `mycelium.toml` (the loader refuses an `api_key` field).
   Only the variable name goes there.
 
+## Letting Mylo fetch papers (the asker's yes)
+
+`[tools.agent] max_risk` is `read` by default: Mylo only reads. Set it to
+`external` (`ops/mycelium config set tools.agent.max_risk external`, then
+`make restart`) and Mylo may offer to fetch a paper's full text when an answer
+needs more than the abstract — every time only after the person who asked
+clicks **Fetch** (web, Discord DM, or the private card in a server) or says yes
+in the CLI. A fetch counts against the same daily limits as the app's Get full
+text button (`[limits] fulltext_requests_per_person_day` and
+`…_per_instance_day`). A lab or department can still keep Mylo reading only
+with its policy's `max_risk = "read"` (its Mylo settings). Guests and the
+public demo are never offered a fetch.
+
 ## Mylo chat in Discord
 
 Who may ask Mylo in Discord is the host's choice, in `[tools.agent]`:

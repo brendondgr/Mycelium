@@ -295,6 +295,26 @@ def question_text(question: dict) -> str:
     return text[:LIMIT]
 
 
+#: In a shared channel: the card itself goes only to the asker (ephemeral).
+APPROVAL_WAITING = (
+    "I need a yes from the person who asked before I fetch anything. "
+    "Only they can answer: **Review** shows it to them alone."
+)
+APPROVED = "Okay, fetching it."
+DECLINED = "Okay, I won't fetch it."
+
+
+def approval_text(card: dict) -> str:
+    """An approval card for its asker: what Mylo would do, and what it costs."""
+    summary = defang_urls(neutralise(str(card.get("summary") or "Go ahead?")))
+    detail = defang_urls(neutralise(str(card.get("detail") or "")))
+    text = f"**{summary}?**"
+    if detail:
+        text += f"\n{detail}"
+    text += "\n-# Nothing happens unless you say yes. This expires in 24 hours."
+    return text[:LIMIT]
+
+
 def slow_answer_prefix(discord_user_id: str) -> str:
     """The only ping Mylo's chat ever sends: the asker's own, on a slow answer."""
     return f"<@{int(discord_user_id)}> "

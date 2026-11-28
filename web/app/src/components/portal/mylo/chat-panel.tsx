@@ -25,6 +25,7 @@ import type { AskMyloRequest } from "./events";
 import { HistoryList } from "./history";
 import { MyloHead } from "./mylo-head";
 import { openRef, splitItemTitle } from "./open-ref";
+import { ApprovalDock } from "./approval-dock";
 import { QuestionDock } from "./question-dock";
 import { Turn } from "./turn";
 
@@ -242,6 +243,8 @@ function Conversation({
   const working = lastStatus === "working" || runtime.sending;
   const pendingQuestion =
     lastStatus === "waiting" && last?.question && !last.question.answer ? last.question : null;
+  const pendingApproval =
+    lastStatus === "waiting" && last?.approval && !last.approval.reply ? last.approval : null;
   const shownModel = view.model ?? model;
 
   // The public demo allows a few questions (apps/demo/budget.py). Spend one
@@ -361,6 +364,14 @@ function Conversation({
           question={pendingQuestion}
           busy={runtime.sending}
           onAnswer={(text) => void runtime.answer(text)}
+        />
+      ) : null}
+
+      {pendingApproval ? (
+        <ApprovalDock
+          approval={pendingApproval}
+          busy={runtime.sending}
+          onAnswer={(yes) => void runtime.approve(pendingApproval.callId, yes)}
         />
       ) : null}
 

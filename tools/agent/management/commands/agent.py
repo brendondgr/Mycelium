@@ -88,18 +88,26 @@ class Command(BaseCommand):
     def _send(self, user, thread, text, attachments):
         """Run the turn here, in this process, printing text as it streams
         (a listener on the live channel) and the rest from the log after."""
-        from tools.agent import loop, service, store, stream
+        from tools.agent import service, store
         from tools.agent.surfaces import cli
 
         caller = cli.caller(user, thread)
         after = store.last_seq(thread)
         thread.refresh_from_db()
-        if thread.state == "waiting":
+        if service.waiting_on(thread) == "question":
             service.answer(caller, thread, text, start=lambda t: None)
         else:
             service.send(
                 caller, thread, text, attachments=attachments, start=lambda t: None
             )
+        self._run(thread, after)
+
+    def _run(self, thread, after):
+        """Run the turn here, then print it; an approval card is asked as a
+        yes or no and the turn goes on with the answer."""
+        from tools.agent import approvals, loop, service, store, stream
+        from tools.agent.surfaces import cli
+
         sub = stream.bus().subscribe([stream.thread_channel(thread.pk)])
         done = threading.Event()
         streamed = []
@@ -122,6 +130,28 @@ class Command(BaseCommand):
             sub.close()
         for event in store.events(thread, after=after):
             self._render(event, streamed=bool(streamed))
+        thread.refresh_from_db()
+        card = approvals.open_card(thread)
+        if card is None:
+            return
+        try:
+            said = input("Go ahead? [y/N] ").strip().lower()
+        except EOFError:
+            said = ""
+        caller = cli.caller(thread.user, thread)
+        after = store.last_seq(thread)
+        try:
+            service.approve(
+                caller,
+                thread,
+                str(card.payload.get("call_id")),
+                said in ("y", "yes"),
+                start=lambda t: None,
+            )
+        except service.ServiceError as err:
+            self.stdout.write(f"[refused] {err.detail}")
+            return
+        self._run(thread, after)
 
     def _render(self, event, *, streamed):
         payload = event.payload or {}
@@ -131,6 +161,10 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"  · {payload.get('name')}({json.dumps(payload.get('args'))})"
             )
+        elif event.type == "approval":
+            self.stdout.write(f"Mylo would like to: {payload.get('summary')}")
+            if payload.get("detail"):
+                self.stdout.write(f"  {payload.get('detail')}")
         elif event.type == "question":
             self.stdout.write(f"Mylo asks: {payload.get('question')}")
             for i, option in enumerate(payload.get("options") or [], 1):

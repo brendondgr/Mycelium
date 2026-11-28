@@ -163,6 +163,10 @@ class AgentEvent(models.Model):
         "error",
         "state",
         "verdict",
+        # A function that needs the asker's yes (risk external): the card, and
+        # the asker's answer (yes, not now, expired, or a new message instead).
+        "approval",
+        "approval_reply",
     )
 
     thread = models.ForeignKey(
@@ -235,7 +239,10 @@ class AgentOrgPolicy(models.Model):
     #: which means :data:`DEFAULT_DISCORD_GUESTS`. The host's
     #: ``discord_guest_level`` caps it; the lower of the two wins (S-16).
     discord_guests = models.CharField(max_length=12, default="", blank=True)
-    max_risk = models.CharField(max_length=12, default="read")
+    #: The most Mylo may do for this org's members, narrowing the instance's
+    #: ``[tools.agent] max_risk``: ``read`` keeps Mylo reading only; ``""``
+    #: = not chosen, which narrows nothing (the instance decides).
+    max_risk = models.CharField(max_length=12, default="", blank=True)
     #: Whether members' chats may inform the lab's shared understanding.
     members_inform_org = models.BooleanField(default=True)
     updated_by = models.ForeignKey(

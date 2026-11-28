@@ -140,6 +140,89 @@ describe("live messages", () => {
     expect(view.turns[0].question?.answer).toBe("A");
   });
 
+  it("turns a call that needs a yes into a card, not a spinner", () => {
+    const fetching = {
+      id: 3,
+      type: "activity",
+      payload: { state: "running", call_id: "f", name: "fulltext_request_paper", label: "Getting the full text of “X”" },
+    };
+    const card = {
+      id: 4,
+      type: "approval",
+      payload: {
+        call_id: "f",
+        name: "fulltext_request_paper",
+        summary: "Get the full text of “X”",
+        detail: "Uses 1 of your 25 paper requests today (25 left).",
+        expires_at: "2026-11-29T12:00:00+00:00",
+      },
+    };
+    let view = applyAll(emptyView(), [
+      user,
+      fetching,
+      card,
+      { id: 5, type: "state", payload: { state: "waiting" } },
+    ]);
+    const [turn] = view.turns;
+    expect(turn.steps.map((s) => s.callId)).not.toContain("f");
+    expect(turn.approval).toEqual({
+      callId: "f",
+      summary: "Get the full text of “X”",
+      detail: "Uses 1 of your 25 paper requests today (25 left).",
+      expiresAt: "2026-11-29T12:00:00+00:00",
+      reply: null,
+    });
+    expect(turnStatus(turn, true, view.state)).toBe("waiting");
+
+    // a "not now" closes the card; its declined result draws no cross
+    const declined = apply(view, {
+      id: 6,
+      type: "approval_reply",
+      payload: { call_id: "f", approved: false, reason: "declined" },
+    });
+    const after = apply(declined, {
+      id: 7,
+      type: "activity",
+      payload: { state: "failed", call_id: "f", name: "fulltext_request_paper", label: "Getting the full text of “X”" },
+    });
+    expect(after.turns[0].approval?.reply).toBe("declined");
+    expect(after.turns[0].steps.map((s) => s.callId)).not.toContain("f");
+    expect(turnStatus(after.turns[0], true, "running")).toBe("working");
+
+    // a yes lets the call show as a step once it runs
+    view = apply(view, {
+      id: 6,
+      type: "approval_reply",
+      payload: { call_id: "f", approved: true, reason: "approved" },
+    });
+    view = apply(view, {
+      id: 7,
+      type: "activity",
+      payload: { state: "ok", call_id: "f", name: "fulltext_request_paper", label: "Getting the full text of “X”" },
+    });
+    expect(view.turns[0].approval?.reply).toBe("approved");
+    expect(view.turns[0].steps.find((s) => s.callId === "f")?.state).toBe("ok");
+  });
+
+  it("names a card that ran out or was passed over", () => {
+    const base = applyAll(emptyView(), [
+      user,
+      { id: 3, type: "approval", payload: { call_id: "f", summary: "Get it" } },
+    ]);
+    const expired = apply(base, {
+      id: 4,
+      type: "approval_reply",
+      payload: { call_id: "f", approved: false, reason: "expired" },
+    });
+    expect(expired.turns[0].approval?.reply).toBe("expired");
+    const moved = apply(base, {
+      id: 4,
+      type: "approval_reply",
+      payload: { call_id: "f", approved: false, reason: "superseded" },
+    });
+    expect(moved.turns[0].approval?.reply).toBe("superseded");
+  });
+
   it("keeps an error in plain words and closes open steps", () => {
     const view = applyAll(emptyView(), [
       user,

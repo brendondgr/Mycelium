@@ -38,6 +38,10 @@ log = logging.getLogger(__name__)
 
 STOP_PREFIX = "mylo-chat:stop:"
 ANSWER_PREFIX = "mylo-chat:answer:"
+#: Fetch / Not now on an approval card (``…:<turn_id>:yes|no``), and the
+#: shared channel's Review button that shows the card to its asker alone.
+APPROVE_PREFIX = "mylo-chat:approve:"
+REVIEW_PREFIX = "mylo-chat:review:"
 HOURGLASS = "\N{HOURGLASS WITH FLOWING SAND}"
 #: One "I can only read replies that ping me" per person per hour.
 HINT_EVERY = 3600.0
@@ -107,6 +111,47 @@ def question_view(turn_id: int, options) -> discord.ui.View | None:
             )
         )
     return view if view.children else None
+
+
+def approval_view(turn_id: int) -> discord.ui.View:
+    """Fetch / Not now, only ever where the asker alone sees them: a DM, a
+    private answer, or the ephemeral message Review opens."""
+    view = discord.ui.View(timeout=None)
+    view.add_item(
+        discord.ui.Button(
+            label="Fetch",
+            style=discord.ButtonStyle.primary,
+            custom_id=f"{APPROVE_PREFIX}{turn_id}:yes",
+        )
+    )
+    view.add_item(
+        discord.ui.Button(
+            label="Not now",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"{APPROVE_PREFIX}{turn_id}:no",
+        )
+    )
+    return view
+
+
+def review_view(turn_id: int) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(
+        discord.ui.Button(
+            label="Review",
+            style=discord.ButtonStyle.primary,
+            custom_id=f"{REVIEW_PREFIX}{turn_id}",
+        )
+    )
+    return view
+
+
+def _private(channel, status) -> bool:
+    """Only the asker sees this status: a DM, or an ephemeral answer."""
+    if getattr(channel, "guild", None) is None:
+        return True
+    flags = getattr(status, "flags", None)
+    return bool(getattr(flags, "ephemeral", False))
 
 
 class ChatCog(commands.Cog, name="Chat"):
@@ -336,6 +381,19 @@ class ChatCog(commands.Cog, name="Chat"):
                 view=question_view(handle.turn_id, question.get("options")),
             )
             await self.bridge.finish(handle, "answered")
+        elif state == "approval":
+            card = res.get("approval") or {}
+            if _private(channel, status):
+                await self._edit(
+                    status,
+                    render.approval_text(card),
+                    view=approval_view(handle.turn_id),
+                )
+            else:
+                await self._edit(
+                    status, render.APPROVAL_WAITING, view=review_view(handle.turn_id)
+                )
+            await self.bridge.finish(handle, "answered")
         elif state == "cancelled":
             await self._edit(status, render.STOPPED, view=None)
             await self.bridge.finish(handle, "cancelled")
@@ -434,6 +492,12 @@ class ChatCog(commands.Cog, name="Chat"):
                 await self._stop(interaction, custom_id.removeprefix(STOP_PREFIX))
             elif custom_id.startswith(ANSWER_PREFIX):
                 await self._answer(interaction, custom_id.removeprefix(ANSWER_PREFIX))
+            elif custom_id.startswith(REVIEW_PREFIX):
+                await self._review(interaction, custom_id.removeprefix(REVIEW_PREFIX))
+            elif custom_id.startswith(APPROVE_PREFIX):
+                await self._approve(
+                    interaction, custom_id.removeprefix(APPROVE_PREFIX)
+                )
         except Exception:  # noqa: BLE001
             log.exception("could not handle a chat button")
 
@@ -447,6 +511,62 @@ class ChatCog(commands.Cog, name="Chat"):
             return
         refused = await self.bridge.stop(handle, str(interaction.user.id))
         await interaction.followup.send(refused or "Stopping.", ephemeral=True)
+
+    async def _review(self, interaction, turn_id: str) -> None:
+        """The shared channel's Review: the card, to its asker alone."""
+        await interaction.response.defer(ephemeral=True)
+        out = await self.bridge.approval_card(int(turn_id), str(interaction.user.id))
+        if "refusal" in out:
+            await interaction.followup.send(
+                out["refusal"], ephemeral=True, allowed_mentions=_none()
+            )
+            return
+        await interaction.followup.send(
+            render.approval_text(out["card"]),
+            ephemeral=True,
+            allowed_mentions=_none(),
+            suppress_embeds=True,
+            view=approval_view(int(turn_id)),
+        )
+
+    async def _approve(self, interaction, rest: str) -> None:
+        """Fetch / Not now. Only the asker gets past the bridge; the answer is
+        then delivered into the turn's own status message."""
+        turn_id, _, choice = rest.partition(":")
+        await interaction.response.defer()
+        out = await self.bridge.approve(
+            int(turn_id), str(interaction.user.id), choice == "yes"
+        )
+        if "refusal" in out:
+            await interaction.followup.send(
+                out["refusal"], ephemeral=True, allowed_mentions=_none()
+            )
+            return
+        handle = out["handle"]
+        try:
+            await interaction.edit_original_response(
+                content=render.APPROVED if choice == "yes" else render.DECLINED,
+                view=None,
+                allowed_mentions=_none(),
+            )
+        except discord.HTTPException:
+            pass
+        channel = interaction.channel
+        message = getattr(interaction, "message", None)
+        status = None
+        if message is not None and str(message.id) == str(handle.status_message_id):
+            status = message
+        elif handle.status_message_id and channel is not None:
+            try:
+                status = await channel.fetch_message(int(handle.status_message_id))
+            except (discord.HTTPException, ValueError):
+                status = None
+        if status is None:
+            status = await self._send(channel, render.STARTING)
+            if status is None:
+                return
+            handle = await self.bridge.set_status(handle, status.id) or handle
+        await self.deliver(handle, status, channel, live=True)
 
     async def _answer(self, interaction, rest: str) -> None:
         """A DM button on one of Mylo's own questions: answered like a message."""
