@@ -1,7 +1,7 @@
 # Full-text downloads — plan
 
-**Status:** proposed 2026-11-28, not started. Decisions D-1 to D-4 below wait on
-the owner.
+**Status:** proposed 2026-11-28; decisions D-1 to D-4 settled by the owner the
+same day. Not started.
 **Correlation ID:** `20261128-fulltext-downloads`
 **Owner:** Brendon (product direction). This is a working document: delete it
 when the work ships and record the outcome in `docs/changelog.md`.
@@ -11,8 +11,11 @@ when the work ships and record the outcome in `docs/changelog.md`.
 Let a person get a paper's full text from the app and from Mylo: see whether a
 copy can be had, ask for it, follow the request, read it, and download the
 original. Build it on `tools/fulltext`, which already fetches and stores papers
-but has no API or app surface (its README: "an API comes later"). The public
-demo never lets a visitor fetch or download a paper.
+but has no API or app surface (its README: "an API comes later"). Mylo fetches
+only after the person explicitly says yes, and the same ask-then-fetch path
+lets Mylo read a grant's or fellowship's own page when the stored text is not
+enough (Phase 5). The public demo never lets a visitor fetch or download a
+paper.
 
 ## What exists
 
@@ -27,6 +30,8 @@ demo never lets a visitor fetch or download a paper.
 | Mylo, read only: `fulltext_availability`, `fulltext_read_paper`, `fulltext_search_paper`; licensed text shown no wider than a lab | `agent.py`, skill `tools/agent/skills/paper-question` |
 | Shell | `manage.py fulltext_get`, `manage.py fulltext_sources [--check]` |
 | Publisher keys (instance-wide secrets, `.env` only) | `ELSEVIER_API_KEY`, `ELSEVIER_INST_TOKEN`, `SPRINGER_API_KEY`, `WILEY_TDM_TOKEN`, `CORE_API_KEY`, contact `FULLTEXT_CONTACT_EMAIL` |
+| Mylo's confirmation design: modes `read` / `ask` / `trusted`, a `confirm` verdict, an `approval` event, a card on the web and ephemeral buttons in Discord, 24-hour expiry | **designed, not built**: `docs/plans/mylo-agent/permissions.md` § "Modes and confirmation"; `MODES` and the `confirm` verdict exist in `tools/agent/permissions.py`, but `LOADABLE_RISKS = ("read",)` in `tools/agent/registry.py` and nothing in the loop handles `confirm` yet |
+| Grant call pages already fetched for enrichment (fetch and parse kept apart, raw pages on disk) | `tools/retrieval/collect/grants/enrich.py`, `collect/core/http.py` (`PoliteClient`), `collect/core/rawstore.py`, `collect/grants/normalize.py` (`html_to_text`); every item keeps `ContentItem.source_url` |
 
 **In PubMedExtraction (`/home/bdgr/Tools/PubMedExtraction`, outside this
 repo; last commit 2026-10-29).** The engine was ported from it on 2026-11-08,
@@ -49,38 +54,40 @@ and audit, Postgres holds the requests (`FulltextRequest` already does what
 another project's `.env` into Mycelium's without printing them (dry run by
 default; `--apply` writes; keys already set are kept unless `--overwrite`).
 
-## Decisions for the owner
+## Decisions (settled 2026-11-28)
 
-- **D-1 Who may download a subscription copy.** A paper fetched with the
-  instance's Elsevier / Springer / Wiley access (`licensed=True`) came through
-  the institution's licence. *Proposed:* the original file (the PDF) and the
-  full markdown go only to accounts verified at the instance's institution(s),
-  and every such download is audited. Open-access copies go to any signed-in,
-  verified account. Mylo's existing rule (licensed text no wider than a lab)
-  stays.
-- **D-2 How Mylo fetches.** Mylo loads only `read` functions today
-  (`LOADABLE_RISKS = ("read",)` in `tools/agent/registry.py`; the agent plan
-  deliberately left out approval cards). Fetching spends the instance's
-  publisher quota and calls outside services, so it is `external` risk.
-  *Option A (proposed for this plan):* Mylo checks availability and answers
-  with a **Get full text** action on the paper; the person clicks it, and it
-  calls the same API as the app button. No change to the agent's risk model.
-  *Option B (later):* a real `fulltext_request_paper` function at `external`
-  risk, confirmed through the existing `ask_user` pause, which means opening
-  `LOADABLE_RISKS` and the four risk steps of the permission ladder
-  (`tools/agent/permissions.py`) for the first time. It needs its own gate
-  test before it ships.
-- **D-3 Limits.** *Proposed:* new `[tools.fulltext]` settings
-  `requests_per_person_per_day` (default 25) and `requests_per_instance_per_day`
-  (default unset), checked before anything is queued. With billing on, an
-  entitlement feature `fulltext` read through `billing.entitlements`. Which
-  tiers get it is the owner's call; with billing off (the default) everyone has
-  it.
-- **D-4 Mylo in the demo.** Downloading and fetching are refused in the demo
-  (below). *Proposed:* Mylo in the demo may still read **open-access** papers
-  that are already stored, to answer a question, but never licensed ones, and
-  it is never offered the fetch action. The alternative is no full text for
-  Mylo in the demo at all.
+- **D-1 Subscription copies go only to the subscribing institution.** A paper
+  fetched with the instance's Elsevier / Springer / Wiley access
+  (`licensed=True`) came through an institution's licence. Its original file
+  and full markdown go only to accounts **verified at an institution listed in
+  `[tools.fulltext] licensed_institutions`** (the verified affiliation from
+  `apps/accounts/institution.py`, never a typed one). If the list is empty, no
+  one downloads a licensed copy. Open-access copies go to any signed-in,
+  verified account. Every licensed download and every refusal is audited.
+  Mylo's existing rule (licensed text no wider than a lab) stays, and a
+  licensed paper is read to someone only if they would also be allowed to
+  download it.
+- **D-2 Mylo asks, the person says yes, then Mylo fetches.** Fetching spends the
+  instance's publisher quota and calls outside services, so it is `external`
+  risk. Mylo never fetches on its own: it proposes the fetch, the person
+  approves it explicitly, and only then does the request run. This is the
+  first use of the confirmation flow the agent plan designed (`ask` mode,
+  `confirm` verdict, `approval` event). Phase 3 builds it generally, so later
+  functions that change things reuse it. The app button (Phase 2) stays as
+  the way to get a paper without Mylo.
+- **D-3 Limits are the institution's to set.** New `[limits]` keys, each
+  `"unlimited"` or a number like every other limit:
+  `fulltext_requests_per_person_day`, `fulltext_requests_per_instance_day`, and
+  for Phase 5 `call_page_fetches_per_person_day`. The deployment profiles give
+  defaults (proposed: personal unlimited; lab, department and institution 25
+  per person per day; instance unlimited), and the operator changes them with
+  `ops/mycelium config`. Staff can override a person's, lab's or department's
+  limit on the admin page, as with the other limits; an override wins over the
+  file. With billing on, an entitlement feature `fulltext`, read through
+  `billing.entitlements`.
+- **D-4 Mylo in the demo** may read open-access papers that are already stored,
+  to answer a question. It never reads licensed copies and is never offered a
+  fetch.
 
 ## The demo rule (non-negotiable)
 
@@ -93,14 +100,16 @@ unless it is closed explicitly. Three layers:
    `403 demo_read_only`, `GET` included.
 2. **Server, function level:** every full-text view and agent handler also
    refuses a demo viewer (`apps.demo.world.is_demo_user`), so a route added
-   later, or reached another way, is still refused. Mylo's handlers follow D-4.
+   later, or reached another way, is still refused. The fetch functions
+   (papers and call pages) are never offered to the demo viewer, and the
+   approval endpoint refuses one; Mylo's read handlers follow D-4.
 3. **App:** the full-text control is not rendered under `/demo` (the
    `DemoProvider` context). This layer is cosmetic; layers 1 and 2 are the
    guarantee.
 
 Tests: a demo request to each full-text route (including the file download)
 is refused; the existing sweep over every URL pattern still passes; a Mylo turn
-as the demo viewer offers no fetch action and cannot read a licensed paper.
+as the demo viewer proposes no fetch and cannot read a licensed paper.
 
 ## Phases
 
@@ -128,26 +137,31 @@ Every POST registers both slash forms.
 | Route | Method | Does |
 |---|---|---|
 | `sources/` | GET | which sources this instance can use, and why not (`service.sources`) |
-| `items/<content_id>/` | GET | what the button needs for one corpus paper: availability, the stored document if any, the latest request for it |
+| `items/<content_id>/` | GET | what the button needs for one corpus paper: availability, the stored document if any, the latest request for it, and whether this person may download it (D-1) |
 | `check/` | POST | `{content_ids}` or `{identifiers}` → availability per paper; fetches nothing (`service.check`) |
 | `requests/` | POST | `{content_ids}` → 202 with queued requests (`service.request(..., background=True)`); limit-checked (D-3) |
 | `requests/<uuid>/` | GET | status, `explanation`, `retryable`, `next_steps` |
-| `requests/<uuid>/retry/` | POST | re-queue if retryable |
+| `requests/<uuid>/retry/` | POST | re-queue if retryable (counts against the limit) |
 | `documents/<uuid>/` | GET | metadata, source, licence, size |
-| `documents/<uuid>/markdown/` | GET | the markdown rendering |
-| `documents/<uuid>/file/` | GET | the original (PDF/XML/HTML), `Content-Disposition: attachment`, served from `data/fulltext/`, licence-gated (D-1) |
-| `help/`, `help/<topic>/` | GET | PubMedExtraction's help text, adapted: identifiers, statuses, sources (for Mylo and for API users) |
+| `documents/<uuid>/markdown/` | GET | the markdown rendering (D-1 for licensed) |
+| `documents/<uuid>/file/` | GET | the original (PDF/XML/HTML), `Content-Disposition: attachment`, served from `data/fulltext/` (D-1 for licensed) |
+| `help/`, `help/<topic>/` | GET | PubMedExtraction's help text, adapted: identifiers, statuses, sources |
 
+- **Settings:** `[tools.fulltext] licensed_institutions` (D-1); `[limits]`
+  keys (D-3) in `web/backend/config/instance.py` and the profiles; per-object
+  overrides on the admin page.
 - **Permissions:** signed in and verified (`require_verified_email`); the
-  corpus item must be one the person can see; licensed files per D-1; a person
-  sees only their own requests, plus their labs' requests if D-1 allows.
-- **Audit:** an `AuditEvent` for every request and every licensed download.
+  corpus item must be one the person can see; licensed content per D-1; a
+  person sees only their own requests.
+- **Audit:** an `AuditEvent` for every request, every licensed download, and
+  every licensed refusal.
 - **Paths:** the file view resolves the stored path under
   `config.data_root()` and refuses anything outside it.
 - **Demo:** layers 1 and 2 above.
-- **Docs:** `docs/api-contract.md`, `docs/repo-map.md`, `tools/fulltext/README.md`.
+- **Docs:** `docs/api-contract.md`, `docs/repo-map.md`,
+  `docs/configuration.md`, `tools/fulltext/README.md`, the configure skill.
 
-Validation: `ops/test-fast.sh tools/fulltext tools/_framework/tests web/backend/apps/demo`,
+Validation: `ops/test-fast.sh tools/fulltext tools/_framework/tests web/backend/apps/demo web/backend/config`,
 then `make test-fast`.
 
 ### Phase 2 — the app (frontend)
@@ -162,8 +176,10 @@ component), plus the report entry where a paper is opened. States:
 - **open** or **subscription**: Get full text;
 - **fetching**: polls `requests/<id>/`, and the person may leave the page;
 - **unavailable** or **failed**: the engine's reason in plain words, plus Retry when retryable;
-- **limit reached**;
-- **not allowed**: a licensed copy the person may not download (D-1).
+- **limit reached**: says the limit and when it resets;
+- **not allowed**: a licensed copy for an account not verified at a
+  subscribing institution (D-1); says why, offers the open-access route if
+  there is one.
 
 Hidden in the demo. Keyboard, contrast, reduced motion and phone width per
 `docs/skills/ui-frontend.md` and `mobile-friendly.md`.
@@ -171,23 +187,39 @@ Hidden in the demo. Keyboard, contrast, reduced motion and phone width per
 Validation: `tsc --noEmit`, ESLint, and a browser check at `localhost:11050`
 of each state on desktop and phone, plus `/demo` showing no control.
 
-### Phase 3 — Mylo
+### Phase 3 — Mylo asks before fetching (the confirmation flow, D-2)
 
-- **New read functions** (no change to the risk model):
-  `fulltext_sources` (what this instance can reach), `fulltext_request_status`
-  (where a person's request stands), `fulltext_stored` (papers already
-  stored for this person, lab or project, so "what have we got the full text
-  of?" has an answer).
-- **Fetching per D-2.** Under option A, the reply carries the Get full text
-  action on the paper ref, rendered by the Mylo surfaces (web; Discord shows a
-  link to the item). Update the `paper-question` skill: check availability, and
-  if a copy can be had but is not stored, offer the action instead of answering
-  from the abstract alone.
-- Demo per D-4.
+Build the designed confirmation from `docs/plans/mylo-agent/permissions.md`
+for the first time, narrowly:
+
+- **Loading:** `LOADABLE_RISKS` admits `external` for functions that declare
+  it; a thread runs in `ask` mode when the person and their org allow it
+  (`[tools.agent] max_risk` and the org policy's `max_risk` move from `read` to
+  `external` only where set; the default stays `read`, so an instance opts in).
+- **The loop:** a `confirm` verdict appends an `approval` event with the
+  function, its arguments, the risk and a one-line reason, and ends the turn
+  `waiting`. Nothing runs before the answer.
+- **Approving:** only the caller may approve; the approval is re-checked
+  through `decide` at the moment it is given (the role, the limit, D-1); it
+  expires after 24 hours; there is no "always" in this pass. A "no" is told to
+  Mylo as a result, so it answers from what it has and says so.
+- **Surfaces:** a card with Fetch / Not now on the web; ephemeral buttons
+  visible only to the caller in Discord; yes/no in the CLI.
+- **First function:** `fulltext_request_paper(item)`, risk `external`, limit-
+  checked (D-3), never offered to the demo viewer.
+- **New read functions:** `fulltext_sources` (what this instance can reach),
+  `fulltext_request_status` (where a request stands), `fulltext_stored`
+  (papers already stored for this person, lab or project).
+- **Skill:** `paper-question` checks availability first; if a copy can be had
+  but is not stored, it says it can only answer from the abstract and asks
+  whether to fetch the paper, instead of answering from the abstract alone.
 
 Validation: `tools/agent/tests`, `tools/_framework/tests` (exports,
-platform-import ratchet, golden), and a scripted Mylo turn as a lab member and
-as the demo viewer.
+platform-import ratchet, golden), a gate test that nothing `external` runs
+without an approval (including approvals from another person, expired ones,
+and the demo viewer), and a scripted Mylo turn as a lab member on the web and
+in the Discord test server. Register the gate test under
+`docs/research/experiments/` like the earlier gate runs.
 
 ### Phase 4 — bulk (optional, after use shows a need)
 
@@ -197,30 +229,90 @@ view, and PubMedExtraction's per-job "what came back and why not" summary as
 an endpoint rather than a README file. Queued at a low priority so a single
 person's click is never stuck behind a batch.
 
+### Phase 5 — addendum: the call's own page for grants and fellowships
+
+**Why.** A grant's or fellowship's description in Mycelium is a short
+model-written summary of what the collector saw, verified against it
+(`tools/retrieval/collect/extract.py`). Funders' own pages, and the
+solicitation PDFs they link to, carry what a summary leaves out: eligibility
+detail, budget caps, required documents, contacts, and changes posted after
+collection. The collector already fetches call pages for terse sources
+(`grants/enrich.py`), so the fetching parts exist.
+
+**What Mylo gains.**
+
+- `opportunity_read_source(item)`, **read**: the source text the collector
+  already stored for this call (the raw store under `data/collect`), when
+  there is one. No network.
+- `opportunity_fetch_page(item)`, **external**, behind the Phase 3 approval:
+  when the stored text is missing, thin, or older than the call's last change,
+  Mylo says so and asks; on yes it fetches the item's **own `source_url`**,
+  plus PDFs that page links to on the same funder domain, and converts them
+  (`html_to_text`, the fulltext engine's PDF converter). Limit-checked
+  (`call_page_fetches_per_person_day`, D-3).
+- Skill `grant-fit` and `who-should-apply`: read the stored source before
+  answering a detail question; offer the fetch when the answer is not there.
+
+**Rules.**
+
+- **No open fetcher.** Only the item's stored `source_url` and same-domain
+  links found on that page, never a URL from the model or the person. Refuse
+  private and link-local addresses, cap redirects, size and time. Reuse
+  `PoliteClient`'s rate limits and robots handling.
+- **The page is untrusted data.** It is shown to Mylo inside `<untrusted>` like
+  paper text, and nothing on it can change what Mylo is allowed to do.
+- **What is stored.** A fetched page is kept as a snapshot keyed to the item,
+  with the fetch time and content hash, so the next person's question reads it
+  without fetching again. Where it lives (a page kind in `tools/fulltext`
+  beside papers, or the retrieval tool's raw store) is decided at the start of
+  this phase; either way it reads through one exported door.
+- **It does not change ranking.** A fetched page never rewrites the verified
+  summary, the embedding or the match. If the page shows the summary is wrong
+  (a moved deadline, a changed eligibility), that is reported for the next
+  collector run, not patched in place.
+- **Demo:** the read function follows D-4 (stored public pages only); the
+  fetch is never offered.
+
+Fellowships work the same way: the Illinois Fellowship Finder records keep
+each fellowship's `source_url`.
+
+Validation: `tools/retrieval` and `tools/agent` tests, an SSRF test set
+(private addresses, redirects to them, other domains, oversized bodies), and a
+scripted Mylo turn on a real NIH and NSF call.
+
 ## What changes
 
 - **New routes:** `/api/tools/fulltext/…` (Phase 1).
-- **Config:** `[tools.fulltext] requests_per_person_per_day`,
-  `requests_per_instance_per_day` (D-3), as `Setting`s in `tools/fulltext/tool.py`.
+- **Config:** `[tools.fulltext] licensed_institutions` (D-1); `[limits]`
+  `fulltext_requests_per_person_day`, `fulltext_requests_per_instance_day`,
+  `call_page_fetches_per_person_day` with profile defaults and admin-page
+  overrides (D-3).
 - **Entitlement:** `fulltext` if billing is on (D-3).
-- **Demo:** `ALWAYS_REFUSED` gains `api/tools/fulltext`.
-- **Agent:** three read functions; skill text; option B only if D-2 chooses it.
-- **Docs:** `api-contract.md`, `repo-map.md`, tool README, `goals.md` (fulltext
-  gets an app surface), changelog.
+- **Demo:** `ALWAYS_REFUSED` gains `api/tools/fulltext`; the approval endpoint
+  refuses the demo viewer.
+- **Agent:** the confirmation flow (`ask` mode, approvals) and `external` risk
+  loading; `fulltext_request_paper`, `opportunity_fetch_page` (external), four
+  read functions; skill text.
+- **Docs:** `api-contract.md`, `repo-map.md`, `configuration.md`, tool READMEs,
+  `docs/plans/mylo-agent/permissions.md` (mark the confirmation as built),
+  `goals.md` (fulltext gets an app surface), changelog.
 
 ## Measuring it
 
 EXP-2026-11-004 measured 0.54 full text on 200 live-corpus papers with **free
 sources only**. Once Phase 0's keys are on, rerun the same 200 as an amendment
 to that experiment (or a new one), recorded under `docs/research/experiments/`,
-and say in the app's copy only what that measurement supports.
+and say in the app's copy only what that measurement supports. Phase 3's gate
+test and Phase 5's call-page answers are recorded the same way.
 
 ## Not in this plan
 
 - Running PubMedExtraction's FastAPI service beside Mycelium, or a second job
   store.
 - Users entering their own publisher keys (keys stay the instance's).
-- MinIO or any object storage: files stay under `data/fulltext/`.
-- Fetching papers ahead of time in the nightly run.
+- MinIO or any object storage: files stay under `data/`.
+- Fetching papers or call pages ahead of time in the nightly run.
+- Mylo fetching anything without the person's explicit yes, or a standing
+  "always fetch" approval.
 - Claim/stance, hypothesis, or deep-Q&A engines. They read through this tool
   later.
