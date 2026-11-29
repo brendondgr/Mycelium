@@ -38,6 +38,7 @@ import { DeptPlanCard } from "@/components/portal/sections/org-plan-card";
 import { DeliveryCards, ProfileSection } from "@/components/portal/sections/profile-section";
 import { AppearanceCard } from "@/components/portal/settings/appearance-card";
 import { LabLogoCard } from "@/components/portal/settings/lab-logo-card";
+import { WhoAppliesCard } from "@/components/portal/settings/who-applies-card";
 import { CAPABILITY, can } from "@/lib/portal/capabilities";
 import { useDeptProfile, useLabMembers } from "@/lib/portal/hooks";
 import type { OrgPageKey, YouPageKey } from "@/lib/portal/settings";
@@ -131,6 +132,7 @@ function LabGeneral({ lab }: { lab: MyLab }) {
       {canEdit ? <EditProfileButton onClick={() => setEditing(true)} /> : null}
       {canEdit ? <LabLogoCard lab={lab} /> : null}
       <LabPurposeCard lab={lab} canManage={canEdit} onEdit={() => setEditing(true)} />
+      <WhoAppliesCard kind="lab" slug={lab.slug} canEdit={canEdit} />
       {editing ? (
         <LabEditorModal lab={lab} initialTab="purpose" onClose={() => setEditing(false)} />
       ) : null}
@@ -256,6 +258,7 @@ function DeptGeneral({ dept }: { dept: MyDepartment }) {
         canManage={canEdit}
         onEdit={() => setEditing(true)}
       />
+      <WhoAppliesCard kind="department" id={dept.id} canEdit={canEdit} />
       {editing ? (
         <DeptEditorModal deptId={dept.id} name={dept.name} onClose={() => setEditing(false)} />
       ) : null}

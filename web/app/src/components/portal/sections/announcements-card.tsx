@@ -7,10 +7,8 @@ import { Card } from "@/components/portal/primitives/card";
 import {
   useAnnouncements,
   useCreateAnnouncementChannels,
-  useLabProfile,
   useSaveAnnouncementSettings,
   useSendAnnouncementTest,
-  useUpdateLabProfile,
 } from "@/lib/portal/hooks";
 import type {
   AnnouncementServer,
@@ -31,13 +29,6 @@ const KINDS = [
   ["grants", "Grants"],
   ["fellowships", "Fellowships"],
   ["conferences", "Conferences"],
-] as const;
-const INSTITUTIONS = [
-  ["", "Not said"],
-  ["higher_ed", "University or college"],
-  ["nonprofit", "Non-profit research institute"],
-  ["government", "Government lab or agency"],
-  ["company", "Company"],
 ] as const;
 
 const FIELD =
@@ -208,8 +199,6 @@ export function AnnouncementsCard({
         ) : null}
       </div>
 
-      {"lab" in target ? <WhoApplies slug={target.lab} /> : null}
-
       <section aria-label="Discord servers" className="mt-5 flex flex-col gap-3">
         <h4 className="m-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
           Where Mylo posts
@@ -377,73 +366,3 @@ function ServerBlock({ server }: { server: AnnouncementServer }) {
   );
 }
 
-/** The lab profile's institution type and country: what the eligibility checks read. */
-function WhoApplies({ slug }: { slug: string }) {
-  const profile = useLabProfile(slug);
-  const update = useUpdateLabProfile(slug);
-  const [type, setType] = React.useState<string | null>(null);
-  const [country, setCountry] = React.useState<string | null>(null);
-  const current = profile.data;
-  if (!current) return null;
-  const typeValue = type ?? current.institution_type ?? "";
-  const countryValue = country ?? current.country ?? "";
-  const changed = type !== null || country !== null;
-  return (
-    <fieldset className="mt-4 rounded-[14px] border border-[var(--divider)] p-3.5">
-      <legend className="px-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
-        Who applies
-      </legend>
-      <p className="m-0 mb-2 text-[12.5px] text-[var(--text-secondary)]">
-        Checked against each call&apos;s applicant types and countries. Left blank, those
-        checks say &ldquo;unknown&rdquo;. With the country set to the US or a Horizon
-        Europe country, grants and fellowships open only to the other region are hidden
-        from this feed.
-      </p>
-      <div className="grid gap-3 sm:grid-cols-[1fr_140px_auto] sm:items-end">
-        <label className="flex flex-col gap-1.5 text-[14px] font-medium">
-          Institution
-          <select className={FIELD} value={typeValue} onChange={(e) => setType(e.target.value)}>
-            {INSTITUTIONS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1.5 text-[14px] font-medium">
-          Country
-          <input
-            className={FIELD}
-            value={countryValue}
-            maxLength={2}
-            placeholder="e.g. US"
-            onChange={(e) => setCountry(e.target.value.toUpperCase())}
-            aria-describedby="country-help"
-          />
-        </label>
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={!changed || update.isPending}
-          onClick={() =>
-            update.mutate(
-              {
-                institution_type: typeValue as "" | "higher_ed" | "nonprofit" | "government" | "company",
-                country: countryValue,
-              },
-              { onSuccess: () => { setType(null); setCountry(null); } },
-            )
-          }
-        >
-          {update.isPending ? "Saving…" : "Save"}
-        </button>
-      </div>
-      <span id="country-help" className="sr-only">Two-letter country code</span>
-      {update.isError ? (
-        <p role="alert" className="m-0 mt-2 text-[12.5px] text-clay">
-          {update.error instanceof Error ? update.error.message : "Couldn't save."}
-        </p>
-      ) : null}
-    </fieldset>
-  );
-}

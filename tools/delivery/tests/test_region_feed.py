@@ -205,3 +205,23 @@ def test_lab_fellowships_leave_out_the_other_region() -> None:
                         "International Students"])
     assert _open_fellowships([us_only, open_award], "europe") == [open_award]
     assert _open_fellowships([us_only, open_award], "") == [us_only, open_award]
+
+
+@pytest.mark.django_db
+def test_a_department_sets_its_country_from_settings(reader) -> None:
+    reader.profile.is_verified = True
+    reader.profile.save(update_fields=["is_verified"])
+    department = Department.objects.create(owner=reader, name="Physics")
+    client = APIClient()
+    client.force_authenticate(reader)
+
+    response = client.patch(
+        f"/api/auth/departments/{department.pk}/profile/",
+        {"country": "de", "institution_type": "higher_ed"},
+        format="json",
+    )
+
+    assert response.status_code == 200, response.data
+    assert response.data["country"] == "DE"
+    department.refresh_from_db()
+    assert region_for_target({"target_department": department}) == "europe"

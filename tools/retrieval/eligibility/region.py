@@ -50,6 +50,8 @@ HORIZON_COUNTRIES = frozenset(
     "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES "
     "SE NO IS LI GB CH IL TR UA RS MD ME MK AL BA GE AM TN FO".split()
 )
+# The settings page labels a lab's or department's country with a copy of this
+# list (web/app/src/lib/portal/region.ts): change both together.
 
 #: Collector sources that list US federal calls.
 US_FEDERAL_SOURCES = frozenset({"grants_gov", "nsf", "nih_guide", "sam_gov", "sbir"})
