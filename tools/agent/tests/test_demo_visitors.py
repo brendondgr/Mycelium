@@ -119,3 +119,63 @@ def test_demo_threads_are_never_learned_from(demo, monkeypatch):
     from tools.agent import service
 
     assert service.list_threads(demo.viewer) == []
+
+
+def test_no_visitor_can_read_what_another_one_asked(demo, no_turns):
+    """All visitors are the one demo account, so nothing that hands out "my
+    account" may be reachable: it would hand out everybody's questions."""
+    from tools.agent.models import AgentThread
+
+    first, second = _csrf_client(), _csrf_client()
+    tid, _ = _ask(first, demo, "PLANTED my unpublished idea about kelp")
+    AgentThread.objects.filter(pk=tid).update(title="PLANTED title")
+    for path in ("auth/account/export/", "auth/account/export", "auth/account/"):
+        answer = second.get(f"/api/demo/{path}")
+        assert answer.status_code == 403, path
+        assert "PLANTED" not in answer.content.decode()
+
+
+def test_mylo_searches_only_this_visitors_chats(demo, no_turns):
+    from tools.agent.caller import for_thread
+    from tools.agent.functions import core
+    from tools.agent.models import AgentThread
+
+    first, second = _csrf_client(), _csrf_client()
+    mine, _ = _ask(first, demo)
+    older, _ = _ask(first, demo)
+    theirs, _ = _ask(second, demo)
+    AgentThread.objects.filter(pk=theirs).update(title="kelp of somebody else")
+    AgentThread.objects.filter(pk=older).update(title="kelp of my own")
+    thread = AgentThread.objects.get(pk=mine)
+    found = core.thread_search(for_thread(thread), "kelp").content
+    assert "my own" in found and "somebody else" not in found
+
+
+def _plain_routes(resolver, prefix=""):
+    """Every address without a parameter."""
+    from django.urls import URLResolver
+
+    for p in resolver.url_patterns:
+        path = prefix + str(p.pattern)
+        if isinstance(p, URLResolver):
+            yield from _plain_routes(p, path)
+        elif path.startswith("api/") and "<" not in path and "(" not in path:
+            yield path
+
+
+def test_no_address_of_the_demo_repeats_what_another_visitor_asked(demo, no_turns):
+    """The sweep, so that a page added later cannot do it either."""
+    from django.urls import get_resolver
+
+    from tools.agent.models import AgentThread
+
+    first, second = _csrf_client(), _csrf_client()
+    tid, _ = _ask(first, demo, "PLANTED idea about kelp")
+    AgentThread.objects.filter(pk=tid).update(title="PLANTED title")
+    asked = 0
+    for route in sorted(set(_plain_routes(get_resolver()))):
+        answer = second.get("/api/demo/" + route.removeprefix("api/"))
+        said = b"" if answer.streaming else answer.content
+        assert b"PLANTED" not in said and tid.encode() not in said, route
+        asked += answer.status_code == 200
+    assert asked > 20  # it did look

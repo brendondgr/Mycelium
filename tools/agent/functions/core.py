@@ -140,7 +140,9 @@ def thread_search(caller, query, limit=5):
     thread = common.need_thread(caller)
     words = [w for w in str(query).lower().split() if len(w) > 2]
     rows = (
-        AgentThread.objects.filter(user=caller.user)
+        # Every visitor of the public demo is the same person: ``demo_visitor``
+        # tells them apart, and is empty for everybody else.
+        AgentThread.objects.filter(user=caller.user, demo_visitor=thread.demo_visitor)
         .exclude(pk=thread.pk)
         .select_related("digest")
         .order_by("-last_activity_at")[:200]

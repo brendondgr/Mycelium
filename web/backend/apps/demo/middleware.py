@@ -65,6 +65,8 @@ ALWAYS_REFUSED = (
     "api/auth/login",
     "api/auth/logout",
     "api/auth/register",
+    # Every visitor is the one demo account: its export is everybody's questions.
+    "api/auth/account",
     "api/auth/password",
     "api/auth/email",
     "api/admin",
