@@ -1344,7 +1344,9 @@ class _ReportDoc(SimpleDocTemplate):
         self._heading_seq += 1
         key = f"sec{self._heading_seq}"
         self.canv.bookmarkPage(key)
-        self.notify("TOCEntry", (level, flowable.getPlainText(), self.page, key))
+        # The plain text is no longer escaped, and the contents page reads markup.
+        text = escape(flowable.getPlainText())
+        self.notify("TOCEntry", (level, text, self.page, key))
 
 
 def _toc(styles: dict[str, ParagraphStyle]) -> TableOfContents:
